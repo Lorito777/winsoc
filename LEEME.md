@@ -42,6 +42,7 @@ Firmware probado: **X200XXS6DYG6** (Android 14).
 | Video por hardware H.264 y VP9 hasta 1080p | ✅ en Edge |
 | Video AV1 y 4K | ⚠️ lo hace la CPU, puede ir lento |
 | Micrófono, audífonos, cámaras, sensores | ❌ |
+| Puerto USB en Windows: OTG, memorias, teclados y mouse USB | ❌ solo carga |
 | Suspender e hibernar | ❌ |
 
 La CPU trabaja a la velocidad que deja el bootloader, entre 1,2 y 1,5 GHz. Es a propósito: **este proyecto no toca reguladores, voltajes ni frecuencias del procesador.**

@@ -79,7 +79,7 @@ Después el porcentaje empezó a saltar de 30 a 41 en un minuto. Salía solo del
 
 ## Lo que sigue pendiente
 
-- Micrófono, audífonos, cámaras y suspensión.
+- USB (OTG), micrófono, audífonos, cámaras y suspensión.
 - Redes WPA3.
 - Meter y sacar la microSD con Windows prendido.
 - Video HEVC y H.264 con varias franjas por cuadro.

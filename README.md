@@ -45,6 +45,7 @@ Tested firmware: **X200XXS6DYG6** (Android 14).
 | Hardware H.264 and VP9 video up to 1080p | ✅ in Edge |
 | AV1 and 4K video | ⚠️ decoded by the CPU, may be slow |
 | Microphone, headphones, cameras, sensors | ❌ |
+| USB port in Windows: OTG, flash drives, USB keyboards and mice | ❌ charging only |
 | Sleep and hibernation | ❌ |
 
 The CPU runs at the speed the bootloader leaves it at, between 1.2 and 1.5 GHz. That is on purpose: **this project does not touch regulators, voltages or CPU clocks.**
