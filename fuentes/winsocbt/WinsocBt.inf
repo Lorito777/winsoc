@@ -1,0 +1,54 @@
+;
+; WINSOC - WinsocBt: Bluetooth de Windows para la Galaxy Tab A8 SM-X200 (Unisoc Marlin3, el mismo chip del WiFi)
+; Crea el hijo MS_BTHX_BTHMINI; Windows le pone su pila Bluetooth (bth.inf). El chip lo maneja wifid.exe.
+;
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = System
+ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider    = %ProviderName%
+CatalogFile = WinsocBt.cat
+DriverVer   = 12/22/2026,1.0.0.5
+PnpLockdown = 1
+
+[ControlFlags]
+ExcludeFromSelect = *
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+WinsocBt.sys = 1
+
+[Manufacturer]
+%ProviderName% = Winsoc, NTARM64
+
+[Winsoc.NTARM64]
+%DeviceDesc% = Bt_Inst, root\WinsocBt
+
+[Bt_Inst.NT]
+CopyFiles = @WinsocBt.sys
+
+[Bt_Inst.NT.Services]
+AddService = WinsocBt, 0x00000002, Bt_Svc
+
+[Bt_Svc]
+DisplayName   = %DeviceDesc%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %13%\WinsocBt.sys
+
+[Bt_Inst.NT.Wdf]
+KmdfService = WinsocBt, Bt_Wdf
+
+[Bt_Wdf]
+KmdfLibraryVersion = 1.15
+
+[Strings]
+ProviderName = "WINSOC"
+DiskName     = "WINSOC Bluetooth"
+DeviceDesc   = "Unisoc Marlin3 Bluetooth (bus WINSOC)"

@@ -1,0 +1,149 @@
+## @file
+#  Proyecto WINSOC - imagen del firmware (4 MB)
+#
+#  0x000000 - 0x07FFFF : cabecera de kernel ARM64 (para el bootloader de
+#                        Samsung) + espacio donde PrePi copia el DTB
+#  0x080000 - 0x3FFFFF : FV comprimido (PrePi + todo DXE)
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[FD.WINSOC_EFI]
+BaseAddress   = 0x00000000|gArmTokenSpaceGuid.PcdFdBaseAddress
+Size          = 0x00400000|gArmTokenSpaceGuid.PcdFdSize
+ErasePolarity = 1
+BlockSize     = 0x00001000
+NumBlocks     = 0x400
+
+0x00000000|0x00080000
+DATA = {
+  0x10, 0x00, 0x00, 0x14,                         # code0: b 0x40 (stub Winsoc)
+  0x1f, 0x20, 0x03, 0xd5,                         # code1: nop
+  0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, # text_offset: 512 KB
+  0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, # image_size: 4 MB
+  0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, # flags: LE, 4K, cualquier sitio
+  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, # res2
+  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, # res3
+  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, # res4
+  0x41, 0x52, 0x4d, 0x64,                         # magic: "ARM\x64"
+  0x00, 0x00, 0x00, 0x00,                         # res5
+  # 0x40: stub Winsoc: mascara IRQs; si estamos en EL2 apaga HCR_EL2.E2H y
+  # TGE (modo VHE) para que la MMU de EDK2 funcione; x1 = base; b 0x80000
+  0xdf, 0x4f, 0x03, 0xd5, 0x42, 0x42, 0x38, 0xd5, 0x5f, 0x20, 0x00, 0xf1, 0xc1, 0x00, 0x00, 0x54,
+  0x02, 0x11, 0x3c, 0xd5, 0x42, 0xf8, 0x5d, 0x92, 0x42, 0xf8, 0x64, 0x92, 0x02, 0x11, 0x1c, 0xd5,
+  0xdf, 0x3f, 0x03, 0xd5, 0x01, 0x00, 0x00, 0x10, 0x21, 0x90, 0x01, 0xd1, 0xe5, 0xff, 0x01, 0x14
+}
+
+0x00080000|0x00380000
+gArmTokenSpaceGuid.PcdFvBaseAddress|gArmTokenSpaceGuid.PcdFvSize
+FV = FVMAIN_COMPACT
+
+[FV.FvMain]
+FvNameGuid         = 7e1c3a56-4f0b-4d8e-9a61-1f2b6c7d8e94
+BlockSize          = 0x40
+NumBlocks          = 0
+FvAlignment        = 16
+ERASE_POLARITY     = 1
+MEMORY_MAPPED      = TRUE
+STICKY_WRITE       = TRUE
+LOCK_CAP           = TRUE
+LOCK_STATUS        = TRUE
+WRITE_DISABLED_CAP = TRUE
+WRITE_ENABLED_CAP  = TRUE
+WRITE_STATUS       = TRUE
+WRITE_LOCK_CAP     = TRUE
+WRITE_LOCK_STATUS  = TRUE
+READ_DISABLED_CAP  = TRUE
+READ_ENABLED_CAP   = TRUE
+READ_STATUS        = TRUE
+READ_LOCK_CAP      = TRUE
+READ_LOCK_STATUS   = TRUE
+
+  APRIORI DXE {
+    INF  MdeModulePkg/Universal/PCD/Dxe/Pcd.inf
+  }
+
+  INF MdeModulePkg/Core/Dxe/DxeMain.inf
+  INF MdeModulePkg/Universal/PCD/Dxe/Pcd.inf
+  INF WinsocPkg/Drivers/WinsocGopDxe/WinsocGopDxe.inf
+  INF WinsocPkg/Drivers/WinsocKeysDxe/WinsocKeysDxe.inf
+!if $(WINSOC_QEMU) == FALSE
+  INF WinsocPkg/Drivers/WinsocEmmcDxe/WinsocEmmcDxe.inf
+  INF WinsocPkg/Drivers/WinsocSdDxe/WinsocSdDxe.inf
+!else
+  INF WinsocPkg/Drivers/WinsocQemuDiskDxe/WinsocQemuDiskDxe.inf
+!endif
+  INF WinsocPkg/Drivers/WinsocPlatformDxe/WinsocPlatformDxe.inf
+!if $(WINSOC_QEMU) == TRUE
+  INF WinsocPkg/Drivers/WinsocTraceDxe/WinsocTraceDxe.inf
+!endif
+
+  # ACPI y SMBIOS para Windows
+  INF MdeModulePkg/Universal/Acpi/AcpiTableDxe/AcpiTableDxe.inf
+  INF MdeModulePkg/Universal/Acpi/AcpiPlatformDxe/AcpiPlatformDxe.inf
+  INF RuleOverride = ACPITABLE WinsocPkg/AcpiTables/AcpiTables.inf
+  INF MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf
+
+  INF ArmPkg/Drivers/CpuDxe/CpuDxe.inf
+  INF MdeModulePkg/Core/RuntimeDxe/RuntimeDxe.inf
+  INF MdeModulePkg/Universal/SecurityStubDxe/SecurityStubDxe.inf
+  INF MdeModulePkg/Universal/CapsuleRuntimeDxe/CapsuleRuntimeDxe.inf
+  INF MdeModulePkg/Universal/Variable/RuntimeDxe/VariableRuntimeDxe.inf
+  INF MdeModulePkg/Universal/MonotonicCounterRuntimeDxe/MonotonicCounterRuntimeDxe.inf
+  INF MdeModulePkg/Universal/ResetSystemRuntimeDxe/ResetSystemRuntimeDxe.inf
+  INF EmbeddedPkg/RealTimeClockRuntimeDxe/RealTimeClockRuntimeDxe.inf
+  INF EmbeddedPkg/MetronomeDxe/MetronomeDxe.inf
+
+  INF MdeModulePkg/Universal/HiiDatabaseDxe/HiiDatabaseDxe.inf
+  INF MdeModulePkg/Universal/Console/ConPlatformDxe/ConPlatformDxe.inf
+  INF MdeModulePkg/Universal/Console/ConSplitterDxe/ConSplitterDxe.inf
+  INF MdeModulePkg/Universal/Console/GraphicsConsoleDxe/GraphicsConsoleDxe.inf
+
+  INF ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf
+  INF ArmPkg/Drivers/TimerDxe/TimerDxe.inf
+  INF MdeModulePkg/Universal/WatchdogTimerDxe/WatchdogTimer.inf
+  INF MdeModulePkg/Universal/ReportStatusCodeRouter/RuntimeDxe/ReportStatusCodeRouterRuntimeDxe.inf
+
+  INF MdeModulePkg/Universal/Disk/DiskIoDxe/DiskIoDxe.inf
+  INF MdeModulePkg/Universal/Disk/PartitionDxe/PartitionDxe.inf
+  INF FatPkg/EnhancedFatDxe/Fat.inf
+  INF MdeModulePkg/Universal/Disk/UnicodeCollation/EnglishDxe/EnglishDxe.inf
+  INF MdeModulePkg/Universal/Disk/RamDiskDxe/RamDiskDxe.inf
+
+  INF MdeModulePkg/Universal/DevicePathDxe/DevicePathDxe.inf
+  INF MdeModulePkg/Universal/DisplayEngineDxe/DisplayEngineDxe.inf
+  INF MdeModulePkg/Universal/SetupBrowserDxe/SetupBrowserDxe.inf
+  INF MdeModulePkg/Universal/DriverHealthManagerDxe/DriverHealthManagerDxe.inf
+  INF MdeModulePkg/Universal/BdsDxe/BdsDxe.inf
+  INF MdeModulePkg/Application/UiApp/UiApp.inf
+  INF MdeModulePkg/Application/BootManagerMenuApp/BootManagerMenuApp.inf
+
+  INF ShellPkg/Application/Shell/Shell.inf
+
+[FV.FVMAIN_COMPACT]
+FvAlignment        = 16
+ERASE_POLARITY     = 1
+MEMORY_MAPPED      = TRUE
+STICKY_WRITE       = TRUE
+LOCK_CAP           = TRUE
+LOCK_STATUS        = TRUE
+WRITE_DISABLED_CAP = TRUE
+WRITE_ENABLED_CAP  = TRUE
+WRITE_STATUS       = TRUE
+WRITE_LOCK_CAP     = TRUE
+WRITE_LOCK_STATUS  = TRUE
+READ_DISABLED_CAP  = TRUE
+READ_ENABLED_CAP   = TRUE
+READ_STATUS        = TRUE
+READ_LOCK_CAP      = TRUE
+READ_LOCK_STATUS   = TRUE
+
+  INF RuleOverride = SELF_RELOC ArmVirtPkg/PrePi/ArmVirtPrePiUniCoreRelocatable.inf
+
+  FILE FV_IMAGE = 9E21FD93-9C72-4c15-8C4B-E77F1DB2D792 {
+    SECTION GUIDED EE4E5898-3914-4259-9D6E-DC7BD79403CF PROCESSING_REQUIRED = TRUE {
+      SECTION FV_IMAGE = FvMain
+    }
+  }
+
+!include ArmVirtPkg/ArmVirtRules.fdf.inc

@@ -1,0 +1,973 @@
+From d985c88c2c7b8dc2fef5b9bfe80836068621bdcb Mon Sep 17 00:00:00 2001
+From: Lorito777 <Lorito777@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 01:06:54 -0500
+Subject: [PATCH] maliwddm v640: vista de CPU con MDL propio (0x1A), sin freno
+ de CPU, tope 768 MHz por defecto; UMD: parches 0091-0094 y evento por envio
+ en OpenGL (de gahingwoo/wddm-mali)
+
+---
+ drivers/maliwddm/command.c                    |  99 ++++++-
+ drivers/maliwddm/dvfs_t618.c                  |  64 +----
+ drivers/maliwddm/hpd.c                        |   3 +-
+ drivers/maliwddm/maliwddm.h                   |   6 +-
+ drivers/maliwddm/memory.c                     |  17 +-
+ drivers/maliwddm/probe.c                      |   5 -
+ ...ost-spill-order-independent-of-qsort.patch |  21 ++
+ ...umd-D3D11-indirect-draws-carried-out.patch | 261 ++++++++++++++++++
+ ...-shader-translator-state-on-the-heap.patch |  35 +++
+ ...ns-on-destination-and-index-operands.patch | 113 ++++++++
+ win32-compat/malikm_drm.c                     |  77 +++++-
+ 11 files changed, 617 insertions(+), 84 deletions(-)
+ create mode 100644 mesa-patches/0091-panfrost-bifrost-spill-order-independent-of-qsort.patch
+ create mode 100644 mesa-patches/0092-d3d10umd-D3D11-indirect-draws-carried-out.patch
+ create mode 100644 mesa-patches/0093-d3d10umd-the-shader-translator-state-on-the-heap.patch
+ create mode 100644 mesa-patches/0094-d3d10umd-skip-extended-operand-tokens-on-destination-and-index-operands.patch
+
+diff --git a/drivers/maliwddm/command.c b/drivers/maliwddm/command.c
+index fa4cd79..9fd35f0 100644
+--- a/drivers/maliwddm/command.c
++++ b/drivers/maliwddm/command.c
+@@ -366,6 +366,95 @@ void MwAllocDead(MW_ADAPTER *A, MW_ALLOCATION *Alloc)
+     WaitForPins(Alloc);
+ }
+ 
++/* ---- the CPU's view of an allocation ----
++ * VidMm's MDL (MAP_APERTURE_SEGMENT's pMdl) is VidMm's: mapping it with
++ * MmGetSystemAddressForMdlSafe records a system mapping in it
++ * (MDL_MAPPED_TO_SYSTEM_VA, MappedSystemVa) that the driver never undoes,
++ * and that is released, if at all, by whoever frees that MDL, by the
++ * MDL's size at that time. A release by a larger size hands back system
++ * PTEs that are still valid: bugcheck 0x1A, 0x5100 (allocation bitmap
++ * corrupt) when the next caller gets them, a valid kernel RW cached PTE
++ * over RAM in parameter 4 (TaishanPi 4M, 2026-12-21). Here the pages are
++ * mapped through an MDL of the driver's own, with the same cache type as
++ * before (MmCached, as the macro asked), and unmapped by the driver
++ * before the pages go back to VidMm. */
++typedef struct _MW_ALLOC_KVA {
++    PMDL SrcMdl;            /* VidMm's, the pages were copied from */
++    PMDL Mdl;               /* ours */
++    PUCHAR Va;              /* page MdlPage of SrcMdl */
++} MW_ALLOC_KVA;
++
++static void KvaFree(MW_ALLOC_KVA *K)
++{
++    if (K->Va != NULL)
++        MmUnmapLockedPages(K->Va, K->Mdl);
++    if (K->Mdl != NULL)
++        ExFreePoolWithTag(K->Mdl, MW_TAG);
++    ExFreePoolWithTag(K, MW_TAG);
++}
++
++/* Replaces MmGetSystemAddressForMdlSafe(Mdl) + MdlPage pages. Mdl is
++ * Alloc->Mdl as the caller holds it: pinned (AllocPin), or under CopyLock
++ * with Alloc->Mdl not NULL, or in MAP_APERTURE_SEGMENT. Maps from MdlPage
++ * to the end of the allocation or of the MDL, as much as the old view
++ * reached. NULL without memory. IRQL <= DISPATCH_LEVEL. */
++PUCHAR MwAllocKva(MW_ALLOCATION *Alloc, PMDL Mdl)
++{
++    MW_ALLOC_KVA *k, *mine;
++    SIZE_T total, pages;
++
++    if (Alloc == NULL || Mdl == NULL)
++        return NULL;
++    k = Alloc->Kva;
++    if (k != NULL)
++        return k->SrcMdl == Mdl ? k->Va : NULL;
++    total = ADDRESS_AND_SIZE_TO_SPAN_PAGES(MmGetMdlVirtualAddress(Mdl), MmGetMdlByteCount(Mdl));
++    if ((SIZE_T)Alloc->MdlPage >= total)
++        return NULL;
++    pages = total - Alloc->MdlPage;
++    if (Alloc->Pages != 0 && pages > Alloc->Pages)
++        pages = Alloc->Pages;
++    if (pages == 0 || pages > (MAXULONG >> PAGE_SHIFT))
++        return NULL;
++    mine = (MW_ALLOC_KVA *)ExAllocatePool2(POOL_FLAG_NON_PAGED, sizeof(*mine), MW_TAG);
++    if (mine == NULL)
++        return NULL;
++    mine->SrcMdl = Mdl;
++    mine->Mdl = (PMDL)ExAllocatePool2(POOL_FLAG_NON_PAGED, MmSizeOfMdl(NULL, pages << PAGE_SHIFT), MW_TAG);
++    if (mine->Mdl == NULL) {
++        KvaFree(mine);
++        return NULL;
++    }
++    MmInitializeMdl(mine->Mdl, NULL, pages << PAGE_SHIFT);
++    RtlCopyMemory(MmGetMdlPfnArray(mine->Mdl), MmGetMdlPfnArray(Mdl) + Alloc->MdlPage,
++                  pages * sizeof(PFN_NUMBER));
++    /* VidMm holds the pages locked while they are mapped. */
++    mine->Mdl->MdlFlags |= MDL_PAGES_LOCKED;
++    mine->Va = (PUCHAR)MmMapLockedPagesSpecifyCache(mine->Mdl, KernelMode, MmCached, NULL, FALSE,
++                                                    (ULONG)NormalPagePriority | MdlMappingNoExecute);
++    if (mine->Va == NULL) {
++        KvaFree(mine);
++        return NULL;
++    }
++    k = (MW_ALLOC_KVA *)InterlockedCompareExchangePointer((PVOID volatile *)&Alloc->Kva, mine, NULL);
++    if (k != NULL) {
++        /* made at the same time by another user of the same pages */
++        KvaFree(mine);
++        return k->SrcMdl == Mdl ? k->Va : NULL;
++    }
++    return mine->Va;
++}
++
++/* Nobody can be using it: pins drained, CopyLock held or the copy thread
++ * past the allocation (MwCopyForget). Any IRQL <= DISPATCH_LEVEL. */
++void MwAllocKvaRelease(MW_ALLOCATION *Alloc)
++{
++    MW_ALLOC_KVA *k = (MW_ALLOC_KVA *)InterlockedExchangePointer((PVOID volatile *)&Alloc->Kva, NULL);
++
++    if (k != NULL)
++        KvaFree(k);
++}
++
+ /* Its pages are going back to VidMm (UNMAP_APERTURE_SEGMENT): a present
+  * that starts now sees no pages, one that is copying finishes first. */
+ void MwAllocNoPages(MW_ADAPTER *A, MW_ALLOCATION *Alloc)
+@@ -376,6 +465,7 @@ void MwAllocNoPages(MW_ADAPTER *A, MW_ALLOCATION *Alloc)
+     Alloc->Mdl = NULL;
+     KeReleaseSpinLock(&A->LiveLock, irql);
+     WaitForPins(Alloc);
++    MwAllocKvaRelease(Alloc);
+ }
+ 
+ /* The allocation a present named, if it is still that one. Pinned: undo
+@@ -409,11 +499,7 @@ static void Unpin(MW_ALLOCATION *Alloc)
+ /* The CPU view of a resident allocation, or NULL. */
+ static PUCHAR AllocationVa(MW_ALLOCATION *Alloc, PMDL Mdl)
+ {
+-    PUCHAR va;
+-    if (Alloc == NULL || Mdl == NULL)
+-        return NULL;
+-    va = (PUCHAR)MmGetSystemAddressForMdlSafe(Mdl, NormalPagePriority | MdlMappingNoExecute);
+-    return va != NULL ? va + (SIZE_T)Alloc->MdlPage * PAGE_SIZE : NULL;
++    return MwAllocKva(Alloc, Mdl);
+ }
+ 
+ static void ClipRect(RECT *R, LONG W, LONG H)
+@@ -1045,12 +1131,11 @@ static void ShowPrimary(MW_ADAPTER *A, MW_ALLOCATION *P)
+         A->FlipCopySkips++;     /* Hold: HdmiDiag 2 keeps its test pattern on the screen */
+         return;
+     }
+-    src = (PUCHAR)MmGetSystemAddressForMdlSafe(P->Mdl, NormalPagePriority | MdlMappingNoExecute);
++    src = MwAllocKva(P, P->Mdl);
+     if (src == NULL) {
+         A->FlipCopySkips++;
+         return;
+     }
+-    src += (SIZE_T)P->MdlPage << PAGE_SHIFT;
+ #if MW_T618
+     /* T618: la Mali escribio el primario en RAM sin pasar por las caches del CPU; antes de
+      * copiarlo con el CPU se descartan las lineas viejas (si no, se copia lo de antes: negro). */
+diff --git a/drivers/maliwddm/dvfs_t618.c b/drivers/maliwddm/dvfs_t618.c
+index ba7ca38..a2f22ad 100644
+--- a/drivers/maliwddm/dvfs_t618.c
++++ b/drivers/maliwddm/dvfs_t618.c
+@@ -17,7 +17,7 @@
+  * mC = k * raw - b, con ideal_k 262 / ideal_b 66400 de sharkl5 y la calibracion de fabrica del
+  * efuse (copia en 0x800, palabra 15 = offset 0x3c: bit 0 signo, bits 1-7 ratio, bits 8-15 delta
+  * del sensor 0), como sprd_thm_sensor_calibration. En esta tablet: k 256, b 55650.
+- * Guardia: >= 80 C baja un escalon, <= 72 C sube uno (hasta GpuMaxIdx), >= 90 C al minimo.
++ * Guardia: >= 85 C baja un escalon, <= 78 C sube uno (hasta GpuMaxIdx), >= 95 C al minimo.
+  * Sin lectura valida, 384 MHz. */
+ 
+ #define DVFS_PA         0x60110000u
+@@ -69,63 +69,6 @@ static void T618SetIdx(MW_ADAPTER *A, ULONG Idx)
+     A->T618Cgm = RR(A->T618ApbVa, 0x4) | (RR(A->T618ApbVa, 0x8) << 16);
+ }
+ 
+-/* ---- Freno del procesador (v637) ----
+- * La UEFI (DvfsRapido, v09u) deja el DVFS de CPU por hardware de Linux prendido, con las tablas y
+- * voltajes de Linux, en la fila 10 de los chiquitos (0x322A8000+0x214, 2002 MHz) y la 6 de los
+- * grandes (+0x224, 2002 MHz). El hardware sube/baja voltaje y reloj solo al cambiar de fila; las
+- * filas 3..10 y 1..6 las probo la UEFI una por una (ANALISIS_VELOCIDAD.txt). Aqui solo se elige
+- * fila segun la temperatura, de a un nivel por paso, y SOLO si el arranque dejo 10/6. */
+-#define CPUDVFS_PA 0x322A8000u
+-static const UCHAR T618CpuRows[6][2] = { {10, 6}, {9, 5}, {8, 4}, {7, 3}, {5, 1}, {4, 1} };
+-static const USHORT T618CpuMhz[6] = { 2002, 1820, 1716, 1536, 1229, 1144 };
+-
+-static void T618CpuSet(MW_ADAPTER *A, ULONG L)
+-{
+-    if (A->T618CpuVa == NULL)
+-        return;
+-    RW(A->T618CpuVa, 0x214, T618CpuRows[L][0]);
+-    RW(A->T618CpuVa, 0x224, T618CpuRows[L][1]);
+-    A->T618CpuLevel = L;
+-}
+-
+-static void T618CpuTick(MW_ADAPTER *A, LONG Mc)
+-{
+-    ULONG l = A->T618CpuLevel;
+-    if (A->T618CpuVa == NULL)
+-        return;
+-    A->T618CpuTicks++;
+-    if (Mc == MAXLONG || Mc >= 82000) {
+-        if (l < 5)
+-            l++, A->T618CpuBrakes++;            /* cada medio segundo un nivel mas */
+-    } else if (Mc <= 72000 && l > 0 && (A->T618CpuTicks % 6) == 0) {
+-        l--;                                    /* cada 3 s uno menos */
+-    }
+-    if (l != A->T618CpuLevel)
+-        T618CpuSet(A, l);
+-    A->T618CpuSt = (RR(A->T618CpuVa, 0x214) & 0xF) | ((RR(A->T618CpuVa, 0x224) & 0xF) << 4) |
+-                   ((RR(A->T618CpuVa, 0x38) & 0x1F) << 8) | (((RR(A->T618CpuVa, 0x40) >> 10) & 0x1F) << 16);
+-}
+-
+-static void T618CpuStart(MW_ADAPTER *A)
+-{
+-    /* v638: el freno de CPU (v637) esta BORRADO. Regla del proyecto: nada de reguladores, voltajes ni
+-     * frecuencias de CPU. No se mapea ni se escribe nada de la CPU. */
+-    A->T618CpuVa = NULL;
+-    A->T618CpuLevel = 0;
+-}
+-
+-static void T618CpuStop(MW_ADAPTER *A)
+-{
+-    if (A->T618CpuVa == NULL)
+-        return;
+-    while (A->T618CpuLevel > 0) {               /* de vuelta como lo dejo la UEFI, fila por fila */
+-        T618CpuSet(A, A->T618CpuLevel - 1);
+-        KeStallExecutionProcessor(20000);
+-    }
+-    MmUnmapIoSpace(A->T618CpuVa, PAGE_SIZE);
+-    A->T618CpuVa = NULL;
+-}
+-
+ static VOID T618DvfsDpc(PKDPC Dpc, PVOID Ctx, PVOID A1, PVOID A2)
+ {
+     MW_ADAPTER *A = (MW_ADAPTER *)Ctx;
+@@ -135,7 +78,6 @@ static VOID T618DvfsDpc(PKDPC Dpc, PVOID Ctx, PVOID A1, PVOID A2)
+ 
+     A->T618LastJobs = A->JobsDone;
+     A->T618TempMc = mc;
+-    T618CpuTick(A, mc);
+     /* reloj medido: ciclos de la GPU (CYCLE_COUNT 0x90) contra el contador del sistema */
+     if (A->GpuUp && A->Gpu.Regs != NULL) {
+         LARGE_INTEGER f, t = KeQueryPerformanceCounter(&f);
+@@ -182,7 +124,7 @@ static void T618DvfsStart(MW_ADAPTER *A)
+     LARGE_INTEGER due;
+     ULONG i;
+ 
+-    A->T618MaxIdx = MwSetting(A, L"GpuMaxIdx", 4);
++    A->T618MaxIdx = MwSetting(A, L"GpuMaxIdx", 3);   /* 3 = 768 MHz si nadie dice otra cosa */
+     A->T618IdleIdx = MwSetting(A, L"GpuIdleIdx", 0);
+     if (A->T618MaxIdx > 4)
+         A->T618MaxIdx = 4;              /* 850 MHz: lo maximo de Samsung */
+@@ -243,7 +185,6 @@ static void T618DvfsStart(MW_ADAPTER *A)
+         A->T618ThmCtl = RR(t, THM_CTL);
+     }
+     MwLog(A, L"T618GpuMaxIdx", A->T618MaxIdx);
+-    T618CpuStart(A);
+     KeInitializeTimer(&A->T618DvfsTimer);
+     KeInitializeDpc(&A->T618DvfsDpcObj, T618DvfsDpc, A);
+     due.QuadPart = -10000LL * 1000;     /* primer paso al segundo */
+@@ -257,7 +198,6 @@ static void T618DvfsStop(MW_ADAPTER *A)
+         return;
+     KeCancelTimer(&A->T618DvfsTimer);
+     KeFlushQueuedDpcs();
+-    T618CpuStop(A);
+     T618SetIdx(A, 0);                   /* de vuelta a 384 MHz */
+     if (A->T618ApbVa) { MmUnmapIoSpace(A->T618ApbVa, PAGE_SIZE); A->T618ApbVa = NULL; }
+     if (A->T618ThmVa) { MmUnmapIoSpace(A->T618ThmVa, PAGE_SIZE); A->T618ThmVa = NULL; }
+diff --git a/drivers/maliwddm/hpd.c b/drivers/maliwddm/hpd.c
+index 0ca33aa..402ce3e 100644
+--- a/drivers/maliwddm/hpd.c
++++ b/drivers/maliwddm/hpd.c
+@@ -2269,12 +2269,11 @@ void MwDualCopy(MW_ADAPTER *A)
+         if (!s->Showing)
+             (void)MwScan2Flip(A, p);
+     } else if (p != NULL && p->Mdl != NULL && s->Visible && s->FbVa != NULL && !A->Hdmi.Hold && !A->Stopping) {
+-        PUCHAR src = (PUCHAR)MmGetSystemAddressForMdlSafe(p->Mdl, NormalPagePriority | MdlMappingNoExecute);
++        PUCHAR src = MwAllocKva(p, p->Mdl);
+         if (src != NULL) {
+             ULONG w = min(p->Width ? p->Width : s->FbW, s->FbW);
+             ULONG h = min(p->Height ? p->Height : s->FbH, s->FbH);
+             ULONG pitch = p->Pitch ? p->Pitch : w * 4;
+-            src += (SIZE_T)p->MdlPage << PAGE_SHIFT;
+             if ((SIZE_T)pitch * h <= p->Size) {
+                 for (ULONG y = 0; y < h; y++)
+                     RtlCopyMemory(s->FbVa + (SIZE_T)y * s->FbPitch, src + (SIZE_T)y * pitch, (SIZE_T)w * 4);
+diff --git a/drivers/maliwddm/maliwddm.h b/drivers/maliwddm/maliwddm.h
+index 23a7a2c..32d37f8 100644
+--- a/drivers/maliwddm/maliwddm.h
++++ b/drivers/maliwddm/maliwddm.h
+@@ -99,6 +99,9 @@ typedef struct _MW_ALLOCATION {
+     LIST_ENTRY Live;
+     ULONG64 Serial;
+     volatile LONG Pins;
++    /* The CPU's view of the pages from MdlPage on (MwAllocKva), through an MDL
++     * of the driver's own. */
++    struct _MW_ALLOC_KVA *volatile Kva;
+ } MW_ALLOCATION;
+ 
+ /* One process's GPU memory (memory.c). Pid 0 is a free entry. */
+@@ -579,7 +582,6 @@ struct _MW_ADAPTER {
+     PUCHAR T618DvfsVa, T618ThmVa; KTIMER T618DvfsTimer; KDPC T618DvfsDpcObj; BOOLEAN T618DvfsOn;   /* dvfs_t618.c */
+     ULONG T618MaxIdx, T618IdleIdx, T618Idx, T618Cgm, T618ThmRaw, T618ThmCtl, T618Throttles, T618Ticks; LONG T618TempMc, T618TempMaxMc, T618ThmK, T618ThmB; ULONG T618Efuse;
+     PUCHAR T618ApbVa; ULONG T618HwMax, T618Cap, T618LastJobs, T618Quiet, T618Changes, T618Pll, T618MeasMhz, T618MeasMaxMhz; ULONG64 T618LastCy; LONGLONG T618LastT; BOOLEAN T618CycOn;
+-    PUCHAR T618CpuVa; ULONG T618CpuLevel, T618CpuTicks, T618CpuBrakes, T618CpuSt, T618CpuBoot;   /* dpu_t618.c */
+     ULONG LastPath;             /* the last flip shown: 1 scanned out, 2 copied, 3 copied and turned */
+     ULONG64 CopyBytesAvoided;
+     ULONG64 FlipCallTicks, FlipCallMaxTicks;
+@@ -990,6 +992,8 @@ void MwCopyForget(MW_ADAPTER *A, struct _MW_ALLOCATION *Alloc, BOOLEAN Freed);
+ void MwAllocLive(MW_ADAPTER *A, struct _MW_ALLOCATION *Alloc);
+ void MwAllocDead(MW_ADAPTER *A, struct _MW_ALLOCATION *Alloc);
+ void MwAllocNoPages(MW_ADAPTER *A, struct _MW_ALLOCATION *Alloc);
++PUCHAR MwAllocKva(struct _MW_ALLOCATION *Alloc, PMDL Mdl);
++void MwAllocKvaRelease(struct _MW_ALLOCATION *Alloc);
+ void MwDcClean(PVOID Va, SIZE_T Length);            /* cache.asm */
+ void MwDcCleanInvalidate(PVOID Va, SIZE_T Length);
+ void MwCommandStop(MW_ADAPTER *A);
+diff --git a/drivers/maliwddm/memory.c b/drivers/maliwddm/memory.c
+index 977e4db..719e239 100644
+--- a/drivers/maliwddm/memory.c
++++ b/drivers/maliwddm/memory.c
+@@ -327,6 +327,7 @@ static void FreeAllocation(MW_ADAPTER *A, MW_ALLOCATION *Alloc)
+     MwVdecGone(A, Alloc, MW_VDEC_GONE_DESTROY);
+     MemDestroyed(A, Alloc);
+     MwCopyForget(A, Alloc, TRUE);
++    MwAllocKvaRelease(Alloc);
+     ExAcquireFastMutex(&A->MmuLock);
+     MwScanUnmap(A, Alloc);
+     if (Alloc->Mapped && A->GpuUp)
+@@ -570,6 +571,10 @@ static NTSTATUS BuildPaging1x(MW_ADAPTER *a, DXGKARG_BUILDPAGINGBUFFER *Arg)
+         if (pages > alloc->Pages)
+             pages = alloc->Pages;
+         PPFN_NUMBER pfn = MmGetMdlPfnArray(Arg->MapApertureSegment.pMdl) + Arg->MapApertureSegment.MdlOffset;
++        /* Mapped again without an unmap: the CPU's view of the pages it
++         * had goes first (MwAllocKva). */
++        if (alloc->Kva != NULL)
++            MwCopyForget(a, alloc, FALSE);
+         ExAcquireFastMutex(&a->MmuLock);
+         st = MkMmuMapPages(&a->Gpu, alloc->GpuVa, pfn, pages, (alloc->Flags & MW_ALLOC_NOEXEC) != 0);
+         alloc->Mapped = NT_SUCCESS(st);
+@@ -584,10 +589,9 @@ static NTSTATUS BuildPaging1x(MW_ADAPTER *a, DXGKARG_BUILDPAGINGBUFFER *Arg)
+          * dirty line written back later would land on what the GPU has
+          * drawn since. To memory now, and out of the caches. */
+         if (alloc->Mapped && (alloc->Flags & (MW_ALLOC_CACHED | MW_ALLOC_CPU)) == MW_ALLOC_CACHED) {
+-            PUCHAR va = (PUCHAR)MmGetSystemAddressForMdlSafe(Arg->MapApertureSegment.pMdl,
+-                                                             NormalPagePriority | MdlMappingNoExecute);
++            PUCHAR va = MwAllocKva(alloc, Arg->MapApertureSegment.pMdl);
+             if (va != NULL)
+-                MwDcCleanInvalidate(va + (SIZE_T)alloc->MdlPage * PAGE_SIZE, (SIZE_T)pages << PAGE_SHIFT);
++                MwDcCleanInvalidate(va, (SIZE_T)pages << PAGE_SHIFT);
+         }
+         /* an export of the pages it had before ends (vdecexport.c) */
+         MwVdecGone(a, alloc, MW_VDEC_GONE_MAP);
+@@ -602,8 +606,13 @@ static NTSTATUS BuildPaging1x(MW_ADAPTER *a, DXGKARG_BUILDPAGINGBUFFER *Arg)
+     }
+     case DXGK_OPERATION_UNMAP_APERTURE_SEGMENT: {
+         MW_ALLOCATION *alloc = (MW_ALLOCATION *)Arg->UnmapApertureSegment.hAllocation;
+-        if (alloc == NULL || !a->GpuUp)
++        if (alloc == NULL)
++            return STATUS_SUCCESS;
++        if (!a->GpuUp) {
++            /* the pages go back to VidMm all the same: no CPU view may outlive them */
++            MwCopyForget(a, alloc, FALSE);
+             return STATUS_SUCCESS;
++        }
+         a->Unmaps++;
+         ExAcquireFastMutex(&a->MmuLock);
+         MwScanUnmap(a, alloc);
+diff --git a/drivers/maliwddm/probe.c b/drivers/maliwddm/probe.c
+index 1271059..9577d7e 100644
+--- a/drivers/maliwddm/probe.c
++++ b/drivers/maliwddm/probe.c
+@@ -664,11 +664,6 @@ static void WatchdogTick(MW_WATCHDOG *W, ULONG Seconds)
+         PutDword(key, L"T_GpuChanges", A->T618Changes);
+         PutDword(key, L"T_GpuPll", A->T618Pll);
+         PutDword(key, L"T_GpuMeasMhz", A->T618MeasMhz);
+-        PutDword(key, L"T_CpuLevel", A->T618CpuLevel);
+-        PutDword(key, L"T_CpuBrakes", A->T618CpuBrakes);
+-        PutDword(key, L"T_CpuSt", A->T618CpuSt);
+-        PutDword(key, L"T_CpuBoot", A->T618CpuBoot);
+-        PutDword(key, L"T_CpuOn", A->T618CpuVa != NULL);
+         PutDword(key, L"T_GpuMeasMaxMhz", A->T618MeasMaxMhz);
+         PutDword(key, L"T_ScanLastWhy", A->T618LastWhy);
+         PutDword(key, L"T_ScanReady", A->ScanReady);
+diff --git a/mesa-patches/0091-panfrost-bifrost-spill-order-independent-of-qsort.patch b/mesa-patches/0091-panfrost-bifrost-spill-order-independent-of-qsort.patch
+new file mode 100644
+index 0000000..52b33cd
+--- /dev/null
++++ b/mesa-patches/0091-panfrost-bifrost-spill-order-independent-of-qsort.patch
+@@ -0,0 +1,21 @@
++diff --git a/src/panfrost/compiler/bifrost/bi_spill_ssa.c b/src/panfrost/compiler/bifrost/bi_spill_ssa.c
++index 21a08d7..d3d23b4 100644
++--- a/src/panfrost/compiler/bifrost/bi_spill_ssa.c
+++++ b/src/panfrost/compiler/bifrost/bi_spill_ssa.c
++@@ -511,8 +511,15 @@ cmp_dist(const void *left_, const void *right_, void *ctx_)
++ 
++    if (remat_left != remat_right)
++       return remat_left ? 1 : -1;
++-   else
+++   else if (ldist != rdist)
++       return (ldist > rdist) - (ldist < rdist);
+++
+++   /* Equal distances: order by node, so the order does not depend on the C
+++    * library's qsort, which leaves the order of equal elements unspecified.
+++    * glibc's and the UCRT's differ, and the same shader came out spilled
+++    * differently by a Linux and a Windows build.
+++    */
+++   return (left->node > right->node) - (left->node < right->node);
++ }
++ 
++ /*
+diff --git a/mesa-patches/0092-d3d10umd-D3D11-indirect-draws-carried-out.patch b/mesa-patches/0092-d3d10umd-D3D11-indirect-draws-carried-out.patch
+new file mode 100644
+index 0000000..eec0fc8
+--- /dev/null
++++ b/mesa-patches/0092-d3d10umd-D3D11-indirect-draws-carried-out.patch
+@@ -0,0 +1,261 @@
++diff --git a/src/gallium/frontends/d3d10umd/D3D11.cpp b/src/gallium/frontends/d3d10umd/D3D11.cpp
++index bb84b97..408d745 100644
++--- a/src/gallium/frontends/d3d10umd/D3D11.cpp
+++++ b/src/gallium/frontends/d3d10umd/D3D11.cpp
++@@ -11,7 +11,8 @@
++  * signature did not change are the same functions, the ones that gained
++  * parameters are wrapped below, and the D3D11 stages this hardware path
++  * does not have (hull, domain, compute, unordered access, command lists)
++- * are entry points that do nothing. At 10_x the runtime does not call
+++ * are entry points that do nothing. The indirect draws are carried out
+++ * (Draw.cpp); the indirect dispatch is not, there being no compute stage. At 10_x the runtime does not call
++  * those; with no D3D11DDICAPS_COMMANDLISTS it emulates deferred contexts
++  * itself.
++  *
++@@ -328,7 +329,15 @@ CreateGeometryShaderWithStreamOutput11(D3D10DDI_HDEVICE hDevice,
++ 
++ /* ------------------------------------- what feature level 10_x has not */
++ 
++-static VOID APIENTRY NoDrawIndirect(D3D10DDI_HDEVICE, D3D10DDI_HRESOURCE, UINT) {}
+++/* No compute shader can be created (NoCreateComputeShader), so none is
+++ * bound and a dispatch, direct or indirect, has nothing to run. */
+++static VOID APIENTRY
+++NoDispatchIndirect(D3D10DDI_HDEVICE, D3D10DDI_HRESOURCE, UINT)
+++{
+++   static volatile LONG logged = 0;
+++   if (InterlockedIncrement(&logged) <= 4)
+++      DebugPrintf("DispatchIndirect: nothing run, no compute stage\n");
+++}
++ static VOID APIENTRY NoCommandListExecute(D3D10DDI_HDEVICE, D3D11DDI_HCOMMANDLIST) {}
++ static VOID APIENTRY NoSetShaderResources(D3D10DDI_HDEVICE, UINT, UINT,
++                                           const D3D10DDI_HSHADERRESOURCEVIEW *) {}
++@@ -603,8 +612,8 @@ D3D11FillDeviceFuncs(D3D11_1DDI_DEVICEFUNCS *f, const D3D11DeviceStatics *s)
++    f->pfnResourceConvert = ResourceCopy;
++    f->pfnResourceConvertRegion = CopyRegion11;
++ 
++-   f->pfnDrawIndexedInstancedIndirect = NoDrawIndirect;
++-   f->pfnDrawInstancedIndirect = NoDrawIndirect;
+++   f->pfnDrawIndexedInstancedIndirect = DrawIndexedInstancedIndirect;
+++   f->pfnDrawInstancedIndirect = DrawInstancedIndirect;
++    f->pfnCommandListExecute = NoCommandListExecute;
++    f->pfnHsSetShaderResources = NoSetShaderResources;
++    f->pfnHsSetShader = NoSetShader;
++@@ -643,7 +652,7 @@ D3D11FillDeviceFuncs(D3D11_1DDI_DEVICEFUNCS *f, const D3D11DeviceStatics *s)
++    f->pfnClearUnorderedAccessViewFloat = NoClearUavFloat;
++    f->pfnCsSetUnorderedAccessViews = NoSetUnorderedAccessViews;
++    f->pfnDispatch = NoDispatch;
++-   f->pfnDispatchIndirect = NoDrawIndirect;
+++   f->pfnDispatchIndirect = NoDispatchIndirect;
++    f->pfnSetResourceMinLOD = NoSetResourceMinLOD;
++    f->pfnCopyStructureCount = NoCopyStructureCount;
++    f->pfnRecycleCommandList = NoRecycleCommandList;
++diff --git a/src/gallium/frontends/d3d10umd/Draw.cpp b/src/gallium/frontends/d3d10umd/Draw.cpp
++index 388ce8c..4826704 100644
++--- a/src/gallium/frontends/d3d10umd/Draw.cpp
+++++ b/src/gallium/frontends/d3d10umd/Draw.cpp
++@@ -38,9 +38,12 @@
++ 
++ #include "Debug.h"
++ 
+++#include "util/u_debug.h"
++ #include "util/u_draw.h"
++ #include "util/u_memory.h"
++ 
+++#include <string.h>
+++
++ static unsigned
++ ClampedUAdd(unsigned a,
++             unsigned b)
++@@ -448,3 +451,176 @@ DrawAuto(D3D10DDI_HDEVICE hDevice)  // IN
++ 
++    pDevice->pipe->draw_vbo(pDevice->pipe, &info, 0, &indirect, &draw, 1);
++ }
+++
+++
+++/*
+++ * ----------------------------------------------------------------------
+++ *
+++ * DrawInstancedIndirect, DrawIndexedInstancedIndirect --
+++ *
+++ *    The D3D11 draws whose parameters are in a buffer (D3D11.cpp; the
+++ *    D3D10.x interface has neither). The arguments, 4-byte aligned at
+++ *    AlignedByteOffsetForArgs:
+++ *       instanced:         VertexCountPerInstance, InstanceCount,
+++ *                          StartVertexLocation, StartInstanceLocation
+++ *       indexed instanced: IndexCountPerInstance, InstanceCount,
+++ *                          StartIndexLocation, BaseVertexLocation (INT),
+++ *                          StartInstanceLocation
+++ *    the layouts of pipe_draw_indirect_info's 4 and 5 words.
+++ *
+++ *    The draw goes to the driver as a pipe_draw_indirect_info. A driver
+++ *    without indirect draws in hardware (Panfrost before v10, which
+++ *    includes the Mali-G52; softpipe) reads the words itself with
+++ *    util_draw_indirect: a PIPE_MAP_READ map, which submits the batch
+++ *    that writes the buffer (a copy, a stream output) and waits for it.
+++ *
+++ *    The frontend reads the words itself, with the same map, and makes the
+++ *    direct draw when the driver could not be given them as they are: an
+++ *    indexed draw with an index buffer offset (D3D10 adds IASetIndexBuffer's
+++ *    offset to StartIndexLocation, and pipe_draw_info has no field for it)
+++ *    or with no index buffer bound (the frontend's null index buffer is
+++ *    sized from the count). D3D10UMD_INDIRECT_CPU=1 takes that path for
+++ *    every indirect draw.
+++ *
+++ *    An offset that is not 4-byte aligned or arguments that end past the
+++ *    buffer draw nothing (the runtime's debug layer rejects both); a zero
+++ *    count or instance count draws nothing, as a direct draw.
+++ *
+++ * ----------------------------------------------------------------------
+++ */
+++
+++static bool
+++IndirectOnCpu(void)
+++{
+++   static int env = -1;
+++   if (env < 0)
+++      env = debug_get_bool_option("D3D10UMD_INDIRECT_CPU", false) ? 1 : 0;
+++   return env != 0;
+++}
+++
+++static struct pipe_resource *
+++IndirectArgsBuffer(Device *pDevice, D3D10DDI_HRESOURCE hBufferForArgs, UINT Offset,
+++                   unsigned words, const char *what)
+++{
+++   static volatile LONG logged = 0;
+++   struct pipe_resource *res = hBufferForArgs.pDrvPrivate ? CastPipeResource(hBufferForArgs) : NULL;
+++
+++   if (InterlockedIncrement(&logged) <= 64)
+++      DebugPrintf("  %s: arguments at offset %u of a %u-byte buffer%s\n", what, Offset,
+++                  res ? res->width0 : 0u, IndirectOnCpu() ? " (read here)" : "");
+++   if (!res || res->target != PIPE_BUFFER || (Offset & 3) ||
+++       Offset > res->width0 || res->width0 - Offset < words * 4) {
+++      static volatile LONG bad = 0;
+++      if (InterlockedIncrement(&bad) <= 8)
+++         DebugPrintf("%s: nothing drawn, no %u argument words at offset %u\n", what, words, Offset);
+++      return NULL;
+++   }
+++   return res;
+++}
+++
+++static bool
+++ReadIndirectArgs(Device *pDevice, struct pipe_resource *res, UINT Offset, unsigned words,
+++                 uint32_t *args, const char *what)
+++{
+++   struct pipe_transfer *transfer = NULL;
+++   const uint32_t *map = (const uint32_t *)
+++      pipe_buffer_map_range(pDevice->pipe, res, Offset, words * 4, PIPE_MAP_READ, &transfer);
+++
+++   if (!map || !transfer) {
+++      DebugPrintf("%s: nothing drawn, the argument buffer could not be mapped\n", what);
+++      return false;
+++   }
+++   memcpy(args, map, words * 4);
+++   pipe_buffer_unmap(pDevice->pipe, transfer);
+++   return true;
+++}
+++
+++void APIENTRY
+++DrawInstancedIndirect(D3D10DDI_HDEVICE hDevice,            // IN
+++                      D3D10DDI_HRESOURCE hBufferForArgs,   // IN
+++                      UINT AlignedByteOffsetForArgs)       // IN
+++{
+++   LOG_ENTRYPOINT();
+++
+++   Device *pDevice = CastDevice(hDevice);
+++   struct pipe_resource *res = IndirectArgsBuffer(pDevice, hBufferForArgs, AlignedByteOffsetForArgs,
+++                                                  4, "DrawInstancedIndirect");
+++   if (!res)
+++      return;
+++
+++   if (IndirectOnCpu()) {
+++      uint32_t a[4];
+++      if (ReadIndirectArgs(pDevice, res, AlignedByteOffsetForArgs, 4, a, "DrawInstancedIndirect"))
+++         DrawInstanced(hDevice, a[0], a[1], a[2], a[3]);
+++      return;
+++   }
+++
+++   if (SkipDrawForGs(pDevice, "DrawInstancedIndirect"))
+++      return;
+++
+++   ResolveState(pDevice);
+++
+++   struct pipe_draw_info info;
+++   struct pipe_draw_indirect_info indirect;
+++   struct pipe_draw_start_count_bias draw;
+++
+++   assert(pDevice->primitive < MESA_PRIM_COUNT);
+++   util_draw_init_info(&info);
+++   info.mode = pDevice->primitive;
+++   memset(&indirect, 0, sizeof indirect);
+++   indirect.buffer = res;
+++   indirect.offset = AlignedByteOffsetForArgs;
+++   indirect.stride = 4 * sizeof(uint32_t);
+++   indirect.draw_count = 1;
+++   /* Not read for an indirect draw; zeroed as glMultiDrawArraysIndirect's. */
+++   memset(&draw, 0, sizeof draw);
+++
+++   pDevice->pipe->draw_vbo(pDevice->pipe, &info, 0, &indirect, &draw, 1);
+++}
+++
+++void APIENTRY
+++DrawIndexedInstancedIndirect(D3D10DDI_HDEVICE hDevice,            // IN
+++                             D3D10DDI_HRESOURCE hBufferForArgs,   // IN
+++                             UINT AlignedByteOffsetForArgs)       // IN
+++{
+++   LOG_ENTRYPOINT();
+++
+++   Device *pDevice = CastDevice(hDevice);
+++   struct pipe_resource *res = IndirectArgsBuffer(pDevice, hBufferForArgs, AlignedByteOffsetForArgs,
+++                                                  5, "DrawIndexedInstancedIndirect");
+++   if (!res)
+++      return;
+++
+++   if (IndirectOnCpu() || !pDevice->index_buffer || pDevice->ib_offset) {
+++      uint32_t a[5];
+++      if (ReadIndirectArgs(pDevice, res, AlignedByteOffsetForArgs, 5, a,
+++                           "DrawIndexedInstancedIndirect"))
+++         DrawIndexedInstanced(hDevice, a[0], a[1], a[2], (INT)a[3], a[4]);
+++      return;
+++   }
+++
+++   if (SkipDrawForGs(pDevice, "DrawIndexedInstancedIndirect"))
+++      return;
+++
+++   ResolveState(pDevice);
+++
+++   struct pipe_draw_info info;
+++   struct pipe_draw_indirect_info indirect;
+++   struct pipe_draw_start_count_bias draw;
+++
+++   assert(pDevice->primitive < MESA_PRIM_COUNT);
+++   util_draw_init_info(&info);
+++   info.mode = pDevice->primitive;
+++   info.index_size = pDevice->index_size;
+++   info.index.resource = pDevice->index_buffer;
+++   info.primitive_restart = true;
+++   info.restart_index = pDevice->restart_index;
+++   memset(&indirect, 0, sizeof indirect);
+++   indirect.buffer = res;
+++   indirect.offset = AlignedByteOffsetForArgs;
+++   indirect.stride = 5 * sizeof(uint32_t);
+++   indirect.draw_count = 1;
+++   memset(&draw, 0, sizeof draw);
+++
+++   pDevice->pipe->draw_vbo(pDevice->pipe, &info, 0, &indirect, &draw, 1);
+++}
++diff --git a/src/gallium/frontends/d3d10umd/Draw.h b/src/gallium/frontends/d3d10umd/Draw.h
++index b0b7b7b..9d99358 100644
++--- a/src/gallium/frontends/d3d10umd/Draw.h
+++++ b/src/gallium/frontends/d3d10umd/Draw.h
++@@ -49,4 +49,11 @@ void APIENTRY DrawIndexedInstanced(D3D10DDI_HDEVICE hDevice, UINT IndexCountPerI
++ 
++ void APIENTRY DrawAuto(D3D10DDI_HDEVICE hDevice);
++ 
+++/* D3D11 (D3D11.cpp): the arguments in a buffer. */
+++void APIENTRY DrawInstancedIndirect(D3D10DDI_HDEVICE hDevice, D3D10DDI_HRESOURCE hBufferForArgs,
+++                                    UINT AlignedByteOffsetForArgs);
+++void APIENTRY DrawIndexedInstancedIndirect(D3D10DDI_HDEVICE hDevice,
+++                                           D3D10DDI_HRESOURCE hBufferForArgs,
+++                                           UINT AlignedByteOffsetForArgs);
+++
++ #endif
+diff --git a/mesa-patches/0093-d3d10umd-the-shader-translator-state-on-the-heap.patch b/mesa-patches/0093-d3d10umd-the-shader-translator-state-on-the-heap.patch
+new file mode 100644
+index 0000000..b3eeb6e
+--- /dev/null
++++ b/mesa-patches/0093-d3d10umd-the-shader-translator-state-on-the-heap.patch
+@@ -0,0 +1,35 @@
++diff --git a/src/gallium/frontends/d3d10umd/ShaderTGSI.c b/src/gallium/frontends/d3d10umd/ShaderTGSI.c
++index 1dfe114..412f570 100644
++--- a/src/gallium/frontends/d3d10umd/ShaderTGSI.c
+++++ b/src/gallium/frontends/d3d10umd/ShaderTGSI.c
++@@ -1343,7 +1343,12 @@ const struct tgsi_token *
++ Shader_tgsi_translate(const unsigned *code,
++                       unsigned *output_mapping)
++ {
++-   struct Shader_xlate sx;
+++   /* About 90 KB (4096 temporaries and 4096 indexable temp offsets): on
+++    * the heap. On the stack it took most of a DWM render thread's stack,
+++    * and the TGSI log below (C:\\mali\\log) went past the end of it
+++    * (dwm.exe 0xC00000FD on the TaishanPi 4M, 2026-12-16). */
+++   struct Shader_xlate *sxp = (struct Shader_xlate *)CALLOC_STRUCT(Shader_xlate);
+++#define sx (*sxp)
++    struct Shader_parser parser;
++    struct ureg_program *ureg = NULL;
++    struct Shader_opcode opcode;
++@@ -1353,6 +1358,8 @@ Shader_tgsi_translate(const unsigned *code,
++    bool inside_sub = false;
++    uint i, j;
++ 
+++   if (!sxp)
+++      return NULL;
++    memset(&sx, 0, sizeof sx);
++ 
++    Shader_parse_init(&parser, code);
++@@ -2475,5 +2482,7 @@ Shader_tgsi_translate(const unsigned *code,
++       tgsi_dump(tokens, 0);
++    }
++ 
+++   FREE(sxp);
++    return tokens;
+++#undef sx
++ }
+diff --git a/mesa-patches/0094-d3d10umd-skip-extended-operand-tokens-on-destination-and-index-operands.patch b/mesa-patches/0094-d3d10umd-skip-extended-operand-tokens-on-destination-and-index-operands.patch
+new file mode 100644
+index 0000000..96ddaa7
+--- /dev/null
++++ b/mesa-patches/0094-d3d10umd-skip-extended-operand-tokens-on-destination-and-index-operands.patch
+@@ -0,0 +1,113 @@
++From: gahingwoo <gahing@gahingwoo.com>
++Subject: [PATCH] d3d10umd: skip extended operand tokens on destination and index operands
++
++A driver with the D3D11.1 DDI gets shaders with minimum precision
++(min16float) as they are: every operand of such a value, destinations
++and declarations too, carries an extended operand token with the
++precision (D3D11_SB_EXTENDED_OPERAND_MODIFIER, bits 14..16). The parser
++handled one on source operands only. On a destination it read the token
++as the operand's index: dcl_output o0 became output 0x8001, and
++dcl_base_output() wrote 2 MiB past the translator's output table.
++
++With UmdVideo 3 (the D3D11.1 interface in every process) explorer,
++ShellHost and TabTip crashed in a loop at logon on the TaishanPi 4M
++(maliumd_arm64.dll +0x34f00, an stp into outputs[0x8000]).
++
++Every extended token of a chain is now skipped on destination, source
++and relative index operands. Minimum precision is a hint: computing at
++full precision is what it allows.
++
++Signed-off-by: gahingwoo <gahing@gahingwoo.com>
++---
++diff --git a/src/gallium/frontends/d3d10umd/ShaderParse.c b/src/gallium/frontends/d3d10umd/ShaderParse.c
++index 1c3ca4d..b3a033c 100644
++--- a/src/gallium/frontends/d3d10umd/ShaderParse.c
+++++ b/src/gallium/frontends/d3d10umd/ShaderParse.c
++@@ -245,11 +245,33 @@ parse_operand(const unsigned **curr,
++    (*curr)++;
++ }
++ 
+++/*
+++ * Extended operand tokens after an operand token whose extended bit is set:
+++ * skipped, every one of the chain. A driver with the D3D11.1 DDI gets them
+++ * on destination and index operands too (minimum precision, min16float in
+++ * HLSL: D3D11_SB_EXTENDED_OPERAND_MODIFIER with the precision in bits
+++ * 14..16). Lower precision is a hint, so full precision is right; reading
+++ * the token as the operand's index instead (an output index of 0x8001)
+++ * wrote far outside the translator's output table and crashed explorer,
+++ * ShellHost and TabTip on the TaishanPi 4M.
+++ */
+++static void
+++skip_extended_operand(const unsigned **curr, unsigned operand_token)
+++{
+++   bool extended = DECODE_IS_D3D10_SB_OPERAND_EXTENDED(operand_token);
+++
+++   while (extended) {
+++      extended = DECODE_IS_D3D10_SB_OPERAND_EXTENDED(**curr);
+++      (*curr)++;
+++   }
+++}
+++
++ static void
++ parse_relative_operand(const unsigned **curr,
++                        struct Shader_relative_operand *operand)
++ {
++-   assert(!DECODE_IS_D3D10_SB_OPERAND_EXTENDED(**curr));
+++   unsigned token = **curr;
+++
++    assert(DECODE_D3D10_SB_OPERAND_NUM_COMPONENTS(**curr) == D3D10_SB_OPERAND_4_COMPONENT);
++    assert(DECODE_D3D10_SB_OPERAND_4_COMPONENT_SELECTION_MODE(**curr) == D3D10_SB_OPERAND_4_COMPONENT_SELECT_1_MODE);
++ 
++@@ -259,14 +281,14 @@ parse_relative_operand(const unsigned **curr,
++    assert(operand->type != D3D10_SB_OPERAND_TYPE_IMMEDIATE32);
++ 
++    /* Index dimension. */
++-   assert(DECODE_D3D10_SB_OPERAND_INDEX_REPRESENTATION(0, **curr) == D3D10_SB_OPERAND_INDEX_IMMEDIATE32);
+++   assert(DECODE_D3D10_SB_OPERAND_INDEX_REPRESENTATION(0, token) == D3D10_SB_OPERAND_INDEX_IMMEDIATE32);
++ 
++-   if (DECODE_D3D10_SB_OPERAND_INDEX_DIMENSION(**curr) == D3D10_SB_OPERAND_INDEX_1D) {
++-      (*curr)++;
+++   (*curr)++;
+++   skip_extended_operand(curr, token);
+++   if (DECODE_D3D10_SB_OPERAND_INDEX_DIMENSION(token) == D3D10_SB_OPERAND_INDEX_1D) {
++       operand->index[0].imm = **curr;
++    } else {
++-      assert(DECODE_D3D10_SB_OPERAND_INDEX_DIMENSION(**curr) == D3D10_SB_OPERAND_INDEX_2D);
++-      (*curr)++;
+++      assert(DECODE_D3D10_SB_OPERAND_INDEX_DIMENSION(token) == D3D10_SB_OPERAND_INDEX_2D);
++       operand->index[0].imm = **curr;
++       (*curr)++;
++       operand->index[1].imm = **curr;
++@@ -475,8 +497,9 @@ Shader_parse_opcode(struct Shader_parser *parser,
++    /* Destination operands. */
++    for (i = 0; i < info->num_dst; i++) {
++       D3D10_SB_OPERAND_NUM_COMPONENTS num_components;
+++      unsigned dst_token;
++ 
++-      assert(!DECODE_IS_D3D10_SB_OPERAND_EXTENDED(*curr));
+++      dst_token = *curr;
++ 
++       num_components = DECODE_D3D10_SB_OPERAND_NUM_COMPONENTS(*curr);
++       if (num_components == D3D10_SB_OPERAND_4_COMPONENT) {
++@@ -494,6 +517,7 @@ Shader_parse_opcode(struct Shader_parser *parser,
++       }
++ 
++       parse_operand(&curr, &opcode->dst[i].base);
+++      skip_extended_operand(&curr, dst_token);
++       parse_operand_index(&curr, &opcode->dst[i].base);
++    }
++ 
++@@ -572,7 +596,13 @@ Shader_parse_opcode(struct Shader_parser *parser,
++             assert(0);
++          }
++ 
+++         /* and any further ones in the chain */
+++         extended = DECODE_IS_D3D10_SB_OPERAND_EXTENDED(*curr);
++          curr++;
+++         while (extended) {
+++            extended = DECODE_IS_D3D10_SB_OPERAND_EXTENDED(*curr);
+++            curr++;
+++         }
++       }
++ 
++       parse_operand_index(&curr, &opcode->src[i].base);
+diff --git a/win32-compat/malikm_drm.c b/win32-compat/malikm_drm.c
+index 7e3d28a..4b89535 100644
+--- a/win32-compat/malikm_drm.c
++++ b/win32-compat/malikm_drm.c
+@@ -815,6 +815,8 @@ static struct {
+           Lock, Unlock, Render, Escape, EnumAdapters2, WaitForIdle;
+    /* WDDM 2.x residency; optional, used only when the KMD asks for it */
+    KMT_FN CreatePagingQueue, MakeResident;
++   /* A CPU event per submission (optional): see w_render_inner */
++   KMT_FN SignalSynchronizationObject2;
+ } kmt;
+ 
+ struct wbo {
+@@ -1253,7 +1255,7 @@ wddm_init(void)
+ #define R(n) kmt.n = kmt_resolve(#n)
+    R(CreateDevice); R(DestroyDevice); R(CreateContext); R(CreateAllocation); R(DestroyAllocation);
+    R(Lock); R(Unlock); R(Render); R(Escape); R(EnumAdapters2); R(WaitForIdle);
+-   R(CreatePagingQueue); R(MakeResident);
++   R(CreatePagingQueue); R(MakeResident); R(SignalSynchronizationObject2);
+ #undef R
+    if (!kmt.CreateDevice || !kmt.CreateContext || !kmt.CreateAllocation || !kmt.DestroyAllocation ||
+        !kmt.Lock || !kmt.Unlock || !kmt.Render || !kmt.Escape || !kmt.EnumAdapters2 || !kmt.WaitForIdle)
+@@ -1445,6 +1447,43 @@ w_destroy(D3DKMT_HANDLE h)
+    kmt.DestroyAllocation(&da);
+ }
+ 
++/* Several allocations in one call: what wdead_flush hands back after an
++ * idle, up to WDEAD_FLUSH of them. One pfnDeallocateCb for each cost dwm.exe
++ * 6.7 ms apiece in dxgkrnl at WDDM 2.0 on the TaishanPi 3M (2026-11-28,
++ * slow log: destroy-closed 429 ms for 64, inside a flush when Start
++ * closed), and the whole frame waited. A negative answer means none was
++ * destroyed, and the caller frees them one by one as before. */
++static long
++w_destroy_n(const D3DKMT_HANDLE *h, uint32_t n)
++{
++   if (ddi.on) {
++      D3DDDICB_DEALLOCATE d = {0};
++      d.NumAllocations = n;
++      d.HandleList = h;
++      cb_begin("Deallocate", n);
++      return cb_end("Deallocate", ddi.cb.pfnDeallocateCb(ddi.device, &d), n, 1);
++   }
++   D3DKMT_DESTROYALLOCATION da = {0};
++   da.hDevice = wdevice;
++   da.phAllocationList = h;
++   da.AllocationCount = n;
++   return kmt.DestroyAllocation(&da) >= 0 ? 0 : -1;
++}
++
++/* C:\\mali\\dealloc-one: free closed allocations one call each, as before
++ * 2026-11-28. Read once a process. */
++static int
++dead_batch(void)
++{
++   static int on = -1;
++   if (on < 0) {
++      on = GetFileAttributesA("C:\\mali\\dealloc-one") == INVALID_FILE_ATTRIBUTES;
++      if (!on)
++         DebugPrintf("switch C:\\mali\\dealloc-one: present, closed allocations are freed one call each\n");
++   }
++   return on;
++}
++
+ /*
+  * The runtime callbacks this shim made last, and the one in flight on each
+  * thread. A device the runtime removes (malikm_note_removed) says which
+@@ -1630,6 +1669,35 @@ w_render_inner(UINT commandLength, UINT allocations)
+    walloc_size = r.NewAllocationListSize;
+    wpatch = r.pNewPatchLocationList;
+    wpatch_size = r.NewPatchLocationListSize;
++   /*
++    * A CPU event the scheduler sets when this submission is done, as the
++    * runtime path has. Without it, "done" was the KMD's fences agreeing
++    * with nothing queued: but a Render the GPU scheduler has not yet handed
++    * the KMD is in neither, so a submission made a moment before read as
++    * done. Panfrost's BO cache took that as idle and gave a batch's buffers
++    * to the next batch while the GPU had not run the first (the Mali-G610's
++    * OpenGL under FurMark: its incremental rendering descriptors were
++    * overwritten before the GPU read them, read faults at 0x20, a group
++    * reset every few seconds; none with PAN_MESA_DEBUG=nocache).
++    */
++   if (kmt.SignalSynchronizationObject2) {
++      HANDLE ev = CreateEventW(NULL, TRUE, FALSE, NULL);
++      if (ev) {
++         D3DKMT_SIGNALSYNCHRONIZATIONOBJECT2 sig = {0};
++         sig.hContext = wcontext;
++         sig.Flags.EnqueueCpuEvent = 1;
++         sig.CpuEventHandle = ev;
++         if (kmt.SignalSynchronizationObject2(&sig) >= 0) {
++            if (ddi.last_event)
++               CloseHandle(ddi.last_event);
++            ddi.last_event = ev;
++            ddi.last_unsignalled = 0;
++            return 0;
++         }
++         CloseHandle(ev);
++      }
++   }
++   ddi.last_unsignalled = 1;
+    return 0;
+ }
+ 
+@@ -1714,6 +1782,8 @@ wddm_poll_idle(void)
+ static void
+ wdead_flush(void)
+ {
++   if (wdead_n > 1 && dead_batch() && w_destroy_n(wdead, wdead_n) >= 0)
++      wdead_n = 0;              /* all of them in one call */
+    for (uint32_t i = 0; i < wdead_n; i++)
+       w_destroy(wdead[i]);
+    if (wdead_n && trace_on())
+@@ -1896,7 +1966,7 @@ wsubmit(const struct wchain *c, unsigned chains)
+             bo->used = wseq;
+       }
+    }
+-   if (ddi.on && !ddi.last_unsignalled)
++   if (ddi.last_event && !ddi.last_unsignalled)
+       wring_push(wseq, ddi.last_event);
+    return 0;
+ }
+@@ -3768,7 +3838,8 @@ s_done(int w, uint64_t seq)
+    unsigned d = s_dev(w);
+    if (seq <= sdone[d])
+       return 1;
+-   if (ddi.on) {
++   if (ddi.on || (ddi.last_event && !ddi.last_unsignalled)) {
++      /* The submissions' own events (both paths, w_render_inner). */
+       wring_poll();
+       if (wring.done > sdone[d])
+          sdone[d] = wring.done;
+-- 
+2.43.0
+

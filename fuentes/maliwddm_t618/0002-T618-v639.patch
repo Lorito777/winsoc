@@ -1,0 +1,299 @@
+diff --git a/drivers/maliwddm/adapter.c b/drivers/maliwddm/adapter.c
+index 368dd02..6574071 100644
+--- a/drivers/maliwddm/adapter.c
++++ b/drivers/maliwddm/adapter.c
+@@ -1291,8 +1291,10 @@ int MwGpuTempMilliC(MW_ADAPTER *A, long *MilliC)
+ ULONG MwGpuClkHzNow(MW_ADAPTER *A)
+ {
+ #if MW_T618
+-    UNREFERENCED_PARAMETER(A);
+-    return 384000000u;   /* T618: GPU_APB CLK_GPU_CORE = TWPLL 384M (lo pone la UEFI) */
++    {
++        static const ULONG mhz[8] = { 384, 512, 614, 768, 850, 850, 850, 850 };
++        return mhz[A->T618Idx & 7] * 1000000u;   /* T618: escalon DVFS (dvfs_t618.c) */
++    }
+ #endif
+     PHYSICAL_ADDRESS pa;
+     PUCHAR reg = A->CruClkVa;
+@@ -1800,6 +1802,8 @@ static NTSTATUS APIENTRY MwEscape(IN_CONST_HANDLE hAdapter, const DXGKARG_ESCAPE
+         return MwEscapeVdecExport(a, Esc, (MW_ESCAPE_VDEC_EXPORT_DATA *)Esc->pPrivateDriverData);
+     case MW_ESCAPE_VDEC_CALL:
+         return MwEscapeVdecCall(a, Esc);
++    case 11:                                /* MW_ESCAPE_VSP_CALL (video/vsp_kmd.h), T618 */
++        return MwEscapeVspCall(a, Esc);
+     case MW_ESCAPE_GPU_INFO:
+         if (Esc->PrivateDriverDataSize < sizeof(MW_ESCAPE_GPU_INFO_DATA))
+             return STATUS_INVALID_PARAMETER;
+diff --git a/drivers/maliwddm/backlight.c b/drivers/maliwddm/backlight.c
+index adb9a6a..c031e59 100644
+--- a/drivers/maliwddm/backlight.c
++++ b/drivers/maliwddm/backlight.c
+@@ -79,10 +79,49 @@ static __inline void BlWrite(MW_ADAPTER *A, ULONG Off, ULONG V)
+ /* DUTY, committed. The period in progress runs out on the old duty or is
+  * cut short on the new one, depending on when the block latches the shadow;
+  * either way it is one period of 25 us, not a visible step. */
++#if MW_T618
++/* T618 (Galaxy Tab A8): el brillo es del panel, por MIPI DSI: DCS 0x51 (Set Display Brightness) con 12 bits,
++ * como el arbol de Samsung (oled-backlight, brightness-levels "51 0x.. 0x..") y WinsocPantalla v3b.
++ * Controlador DSI en 0x20400000: 0x98 estado (bit 3 cola de cabeceras libre, bit 5 cola de datos libre),
++ * 0x70 datos genericos, 0x6C cabecera generica (0x39 = DCS long write, 3 bytes). NO toca reguladores. */
++#define T618_DSI_PA       0x20400000u
++#define T618_DSI_STATUS   0x98
++#define T618_DSI_PLD      0x70
++#define T618_DSI_HDR      0x6C
++static BOOLEAN T618DsiEspera(MW_ADAPTER *A, ULONG Bit)
++{
++    for (ULONG i = 0; i < 2000; i++) {          /* <= 2 ms: se llama con el spinlock tomado */
++        if (READ_REGISTER_ULONG((volatile ULONG *)(A->BlVa + T618_DSI_STATUS)) & Bit)
++            return TRUE;
++        KeStallExecutionProcessor(1);
++    }
++    return FALSE;
++}
++static BOOLEAN T618DsiBrillo(MW_ADAPTER *A, ULONG Nivel)
++{
++    if (Nivel > 0xFFF)
++        Nivel = 0xFFF;
++    if (!T618DsiEspera(A, 1u << 3))
++        return FALSE;
++    BlWrite(A, T618_DSI_PLD, 0x51u | (Nivel & 0xF00u) | ((Nivel & 0xFFu) << 16));   /* 51, alto, bajo */
++    if (!T618DsiEspera(A, 1u << 5))
++        return FALSE;
++    BlWrite(A, T618_DSI_HDR, 0x339u);
++    return TRUE;
++}
++#endif
++
+ static void BlSetDuty(MW_ADAPTER *A, ULONG Duty)
+ {
+     if (Duty == A->BlDuty)
+         return;
++#if MW_T618
++    if (T618DsiBrillo(A, Duty))
++        A->BlDuty = Duty;
++    else
++        A->BlFails++;
++    return;
++#endif
+     BlWrite(A, BL_DUTY, Duty);
+     BlWrite(A, BL_ENABLE, BL_ENABLE_COMMIT);
+     A->BlDuty = Duty;
+@@ -90,6 +129,10 @@ static void BlSetDuty(MW_ADAPTER *A, ULONG Duty)
+ 
+ static ULONG BlLevelDuty(MW_ADAPTER *A, ULONG Level)
+ {
++#if MW_T618
++    UNREFERENCED_PARAMETER(A);
++    return Level * 4078u / 100u + 16u;          /* como WinsocPantalla v3b: 10 % -> 423, 100 % -> 4094 */
++#endif
+     return (ULONG)(((ULONG64)A->BlPeriod * Level + 50) / 100);
+ }
+ 
+@@ -346,6 +389,28 @@ void MwBacklightStart(MW_ADAPTER *A)
+     A->BlSmooth = TRUE;
+     A->BlTick = BL_RAMP_TICKS;
+ 
++#if MW_T618
++    if (MwSetting(A, L"BrilloDsi", 1) == 0) {   /* apagable desde el registro */
++        MwLog(A, L"Backlight", 0);
++        return;
++    }
++    pa.QuadPart = T618_DSI_PA;
++    va = (PUCHAR)MmMapIoSpaceEx(pa, BL_MAP_SIZE, PAGE_READWRITE | PAGE_NOCACHE);
++    if (va == NULL) {
++        MwLog(A, L"Fail_Backlight", 2);
++        return;
++    }
++    UNREFERENCED_PARAMETER(len); UNREFERENCED_PARAMETER(version); UNREFERENCED_PARAMETER(enable);
++    UNREFERENCED_PARAMETER(period); UNREFERENCED_PARAMETER(duty);
++    A->BlPeriod = 4095;
++    A->BlDuty = 0xFFFFFFFFu;                    /* desconocido: el primer nivel siempre se manda */
++    A->BlLevel = 80;                            /* Windows pone el suyo al arrancar */
++    A->BlTarget = 0;
++    A->BlVa = va;
++    MwLog(A, L"BacklightT618Dsi", 1);
++    MwLog(A, L"Backlight", 1);
++    return;
++#endif
+     if (!BlFindResource(A, &pa, &len)) {
+         MwLog(A, L"Backlight", 0);
+         return;
+@@ -413,6 +478,7 @@ void MwBacklightStop(MW_ADAPTER *A)
+     MwLog(A, L"BacklightSets", A->BlSets);
+     MwLog(A, L"BacklightRamps", A->BlRamps);
+     MwLog(A, L"BacklightLastLevel", A->BlLevel);
++    MwLog(A, L"BacklightFails", A->BlFails);
+     MmUnmapIoSpace(va, BL_MAP_SIZE);
+ }
+ 
+diff --git a/drivers/maliwddm/command.c b/drivers/maliwddm/command.c
+index 3cb7cc0..fa4cd79 100644
+--- a/drivers/maliwddm/command.c
++++ b/drivers/maliwddm/command.c
+@@ -141,6 +141,7 @@ NTSTATUS APIENTRY MwDestroyDevice(IN_CONST_HANDLE hDevice)
+ {
+     /* its video decoder session ends: buffers and imports (vdecproxy.c) */
+     MwVdecKmdDeviceGone((MW_DEVICE *)hDevice);
++    MwVspKmdDeviceGone((MW_DEVICE *)hDevice);
+     ExFreePoolWithTag(hDevice, MW_TAG);
+     return STATUS_SUCCESS;
+ }
+diff --git a/drivers/maliwddm/maliwddm.h b/drivers/maliwddm/maliwddm.h
+index 348414a..23a7a2c 100644
+--- a/drivers/maliwddm/maliwddm.h
++++ b/drivers/maliwddm/maliwddm.h
+@@ -323,6 +323,8 @@ typedef struct _MW_DEVICE {
+     /* The video decoder's session for this device (vdecproxy.c), opened at
+      * its first MW_ESCAPE_VDEC_CALL; under the adapter's VdecSessGate. */
+     struct _MW_VDEC_SESSION *Vdec;
++    /* T618: la sesion de WinsocVsp.sys de este dispositivo (vspproxy.c), bajo VspGate del adaptador. */
++    struct _MW_VSP_SESSION *Vsp;
+ } MW_DEVICE;
+ 
+ typedef struct _MW_CONTEXT {
+@@ -495,7 +497,7 @@ struct _MW_ADAPTER {
+     KSPIN_LOCK BlLock;
+     KTIMER BlTimer;
+     KDPC BlDpc;
+-    ULONG BlSets, BlRamps;
++    ULONG BlSets, BlRamps, BlFails;
+ 
+     /* GPU. MmuLock serialises the address allocator and the page tables. */
+     MK_GPU Gpu;
+@@ -573,6 +575,11 @@ struct _MW_ADAPTER {
+     ULONG FlipsScanned, WhyScanOff, WhyNotMapped, WhyRotated, WhyInvisible;
+     BOOLEAN T618AllocDst; ULONG T618DualBlts;
+     ULONG T618SrcCenter, T618SrcNonZero, T618SrcW, T618SrcH, T618SrcPitch, T618SrcSize, T618SrcFlags;
++    ULONG T618ZeroPa, T618Entries, T618MmuEnBefore, T618L0Before, T618LastWhy; BOOLEAN T618RotSwap;
++    PUCHAR T618DvfsVa, T618ThmVa; KTIMER T618DvfsTimer; KDPC T618DvfsDpcObj; BOOLEAN T618DvfsOn;   /* dvfs_t618.c */
++    ULONG T618MaxIdx, T618IdleIdx, T618Idx, T618Cgm, T618ThmRaw, T618ThmCtl, T618Throttles, T618Ticks; LONG T618TempMc, T618TempMaxMc, T618ThmK, T618ThmB; ULONG T618Efuse;
++    PUCHAR T618ApbVa; ULONG T618HwMax, T618Cap, T618LastJobs, T618Quiet, T618Changes, T618Pll, T618MeasMhz, T618MeasMaxMhz; ULONG64 T618LastCy; LONGLONG T618LastT; BOOLEAN T618CycOn;
++    PUCHAR T618CpuVa; ULONG T618CpuLevel, T618CpuTicks, T618CpuBrakes, T618CpuSt, T618CpuBoot;   /* dpu_t618.c */
+     ULONG LastPath;             /* the last flip shown: 1 scanned out, 2 copied, 3 copied and turned */
+     ULONG64 CopyBytesAvoided;
+     ULONG64 FlipCallTicks, FlipCallMaxTicks;
+@@ -788,6 +795,13 @@ struct _MW_ADAPTER {
+     volatile LONG VdecKmdSessions;
+     ULONG VdecKmdSessionsMade, VdecKmdCalls, VdecKmdRuns, VdecKmdRefused;
+     ULONG VdecKmdLastStatus, VdecKmdLastPid;
++
++    /* T618: las llamadas del VSP a traves de maliwddm (vspproxy.c, video/vsp_kmd.h). WinsocVsp es exclusivo:
++     * una sola sesion a la vez, de un dispositivo, bajo VspGate (evento usado como candado). */
++    BOOLEAN VspKmdOn;
++    KEVENT VspGate;
++    struct _MW_VSP_SESSION *VspSesion;
++    ULONG VspSesionesHechas, VspLlamadas, VspTrabajos, VspRechazos, VspUltimoStatus, VspUltimoPid;
+ };
+ 
+ /* The picture's size in the framebuffer: the firmware's, unless the window
+@@ -939,6 +953,11 @@ void MwVdecKmdStart(MW_ADAPTER *A);
+ void MwVdecKmdStop(MW_ADAPTER *A);
+ void MwVdecKmdDeviceGone(MW_DEVICE *Dev);
+ NTSTATUS MwEscapeVdecCall(MW_ADAPTER *A, const DXGKARG_ESCAPE *Esc);
++void MwVspKmdInit(MW_ADAPTER *A);
++void MwVspKmdStart(MW_ADAPTER *A);
++void MwVspKmdStop(MW_ADAPTER *A);
++void MwVspKmdDeviceGone(MW_DEVICE *Dev);
++NTSTATUS MwEscapeVspCall(MW_ADAPTER *A, const DXGKARG_ESCAPE *Esc);
+ void MwScanStart(MW_ADAPTER *A);
+ void MwScanStop(MW_ADAPTER *A);
+ void MwScanToFb(MW_ADAPTER *A);
+diff --git a/drivers/maliwddm/probe.c b/drivers/maliwddm/probe.c
+index 4d4a2a2..1271059 100644
+--- a/drivers/maliwddm/probe.c
++++ b/drivers/maliwddm/probe.c
+@@ -648,6 +648,47 @@ static void WatchdogTick(MW_WATCHDOG *W, ULONG Seconds)
+         PutDword(key, L"T_SrcSize", A->T618SrcSize);
+         PutDword(key, L"T_SrcFlags", A->T618SrcFlags);
+         PutDword(key, L"T_RotDeg", A->RotDeg);
++        PutDword(key, L"T_GpuIdx", A->T618Idx);
++        PutDword(key, L"T_GpuMaxIdx", A->T618MaxIdx);
++        PutDword(key, L"T_GpuCgm", A->T618Cgm);
++        PutDword(key, L"T_GpuTempMc", (ULONG)A->T618TempMc);
++        PutDword(key, L"T_GpuTempMaxMc", (ULONG)A->T618TempMaxMc);
++        PutDword(key, L"T_ThmRaw", A->T618ThmRaw);
++        PutDword(key, L"T_ThmCtl", A->T618ThmCtl);
++        PutDword(key, L"T_ThmK", (ULONG)A->T618ThmK);
++        PutDword(key, L"T_ThmB", (ULONG)A->T618ThmB);
++        PutDword(key, L"T_Efuse", A->T618Efuse);
++        PutDword(key, L"T_GpuThrottles", A->T618Throttles);
++        PutDword(key, L"T_GpuCap", A->T618Cap);
++        PutDword(key, L"T_GpuHwMax", A->T618HwMax);
++        PutDword(key, L"T_GpuChanges", A->T618Changes);
++        PutDword(key, L"T_GpuPll", A->T618Pll);
++        PutDword(key, L"T_GpuMeasMhz", A->T618MeasMhz);
++        PutDword(key, L"T_CpuLevel", A->T618CpuLevel);
++        PutDword(key, L"T_CpuBrakes", A->T618CpuBrakes);
++        PutDword(key, L"T_CpuSt", A->T618CpuSt);
++        PutDword(key, L"T_CpuBoot", A->T618CpuBoot);
++        PutDword(key, L"T_CpuOn", A->T618CpuVa != NULL);
++        PutDword(key, L"T_GpuMeasMaxMhz", A->T618MeasMaxMhz);
++        PutDword(key, L"T_ScanLastWhy", A->T618LastWhy);
++        PutDword(key, L"T_ScanReady", A->ScanReady);
++        PutDword(key, L"T_ScanOn", (ULONG)A->ScanOn);
++        PutDword(key, L"T_ScanPaging", A->ScanPaging);
++        PutDword(key, L"T_ScanShowing", A->ScanShowing);
++        PutDword(key, L"T_ScanFlips", A->ScanFlips);
++        PutDword(key, L"T_ScanMaps", A->ScanMaps);
++        PutDword(key, L"T_ScanToFbs", A->ScanToFbs);
++        PutDword(key, L"T_ScanMismatch", A->ScanMismatch);
++        PutDword(key, L"T_ScanNoSlot", A->ScanNoSlot);
++        PutDword(key, L"T_ScanLastW", A->ScanLastW);
++        PutDword(key, L"T_ScanLastH", A->ScanLastH);
++        PutDword(key, L"T_ScanLastPitch", A->ScanLastPitch);
++        PutDword(key, L"T_FlipsScanned", A->FlipsScanned);
++        PutDword(key, L"T_WhyRotated", A->WhyRotated);
++        PutDword(key, L"T_DpuMmuEn", (A->ScanReady && A->VopVa) ? READ_REGISTER_ULONG((volatile ULONG *)(A->VopVa + 0x804)) : 0xDEAD);
++        PutDword(key, L"T_DpuL0Addr", (A->ScanReady && A->VopVa) ? READ_REGISTER_ULONG((volatile ULONG *)(A->VopVa + 0x30)) : 0xDEAD);
++        PutDword(key, L"T_DpuL0Ctrl", (A->ScanReady && A->VopVa) ? READ_REGISTER_ULONG((volatile ULONG *)(A->VopVa + 0x40)) : 0xDEAD);
++        PutDword(key, L"T_DpuIntRaw", (A->ScanReady && A->VopVa) ? READ_REGISTER_ULONG((volatile ULONG *)(A->VopVa + 0x1EC)) : 0xDEAD);
+         PutDword(key, L"T_DualBlts", A->T618DualBlts);
+         PutDword(key, L"T_PresentBlts", A->PresentBlts);
+         PutDword(key, L"T_PresentSkips", A->PresentSkips);
+diff --git a/drivers/maliwddm/scanout.c b/drivers/maliwddm/scanout.c
+index d64d06d..d567d71 100644
+--- a/drivers/maliwddm/scanout.c
++++ b/drivers/maliwddm/scanout.c
+@@ -52,6 +52,9 @@
+  * modes there. */
+ 
+ #include "maliwddm.h"
++#if MW_T618
++#include "dpu_t618.c"
++#else
+ 
+ #define VOP_PA                  0x27D00000u
+ #define VOP_SIZE                0x8000u
+@@ -716,3 +719,4 @@ void MwScanStop(MW_ADAPTER *A)
+     /* If translation would not go off the tables stay: the VOP2 still
+      * reads the framebuffer through them. */
+ }
++#endif /* MW_T618 */
+diff --git a/drivers/maliwddm/vdecexport.c b/drivers/maliwddm/vdecexport.c
+index dd6b94b..6bd9dbe 100644
+--- a/drivers/maliwddm/vdecexport.c
++++ b/drivers/maliwddm/vdecexport.c
+@@ -99,6 +99,7 @@ static void VdecNote(MW_ADAPTER *A, ULONG Why, NTSTATUS St, ULONG Pid, ULONG Exp
+ void MwVdecInit(MW_ADAPTER *A)
+ {
+     MwVdecKmdInit(A);
++    MwVspKmdInit(A);
+     ExInitializeFastMutex(&A->VdecLock);
+     KeInitializeEvent(&A->VdecRevoke, SynchronizationEvent, TRUE);
+     InitializeListHead(&A->VdecExports);
+@@ -132,6 +133,7 @@ void MwVdecStart(MW_ADAPTER *A)
+ 
+     /* the decoder's calls through maliwddm (vdecproxy.c) */
+     MwVdecKmdStart(A);
++    MwVspKmdStart(A);
+     if (A->VdecOn)
+         return;
+     if (MwSetting(A, L"UmdVideo", 2) == 0 || MwSetting(A, L"UmdVideoZeroCopy", 1) == 0) {
+@@ -222,6 +224,7 @@ void MwVdecStop(MW_ADAPTER *A)
+     /* first the sessions: vdpu383.sys releases their imports through the
+      * callback, which must still be registered */
+     MwVdecKmdStop(A);
++    MwVspKmdStop(A);
+     if (!A->VdecOn)
+         return;
+     MwLog(A, L"VdecExportsMade", A->VdecExportsMade);

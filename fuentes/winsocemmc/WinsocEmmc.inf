@@ -1,0 +1,57 @@
+;
+; WINSOC - WinsocEmmc: memoria interna (eMMC) de la Galaxy Tab A8.
+; Miniport virtual de Storport.  Muestra a Windows SOLO la particion
+; "userdata" (la de WINSOC) como un disco; nunca el eMMC entero.
+; Version 1: SOLO LECTURA.
+;
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = SCSIAdapter
+ClassGuid   = {4D36E97B-E325-11CE-BFC1-08002BE10318}
+Provider    = %ProviderName%
+CatalogFile = WinsocEmmc.cat
+DriverVer   = 11/29/2026,1.0.0.0
+PnpLockdown = 1
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+WinsocEmmc.sys = 1
+
+[DestinationDirs]
+WinsocEmmc_Files = 12
+
+[Manufacturer]
+%ProviderName% = Winsoc, NTARM64
+
+[Winsoc.NTARM64]
+%DeviceDesc% = WinsocEmmc_Inst, ACPI\WSOC0005
+
+[WinsocEmmc_Files]
+WinsocEmmc.sys
+
+[WinsocEmmc_Inst.NT]
+CopyFiles = WinsocEmmc_Files
+
+[WinsocEmmc_Inst.NT.Services]
+AddService = WinsocEmmc, 0x00000002, WinsocEmmc_Service
+
+[WinsocEmmc_Service]
+DisplayName    = %DeviceDesc%
+ServiceType    = 1
+StartType      = 0
+ErrorControl   = 1
+ServiceBinary  = %12%\WinsocEmmc.sys
+LoadOrderGroup = SCSI Miniport
+AddReg         = WinsocEmmc_ServiceReg
+
+[WinsocEmmc_ServiceReg]
+HKR, "Parameters\PnpInterface", "0",  0x00010001, 0x00000001
+HKR, "Parameters\PnpInterface", "15", 0x00010001, 0x00000001
+HKR, "Parameters\PnpInterface", "17", 0x00010001, 0x00000001
+
+[Strings]
+ProviderName = "WINSOC"
+DiskName     = "WINSOC Drivers"
+DeviceDesc   = "WINSOC eMMC (solo particion WINSOC)"

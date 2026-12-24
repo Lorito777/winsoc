@@ -1,0 +1,56 @@
+;
+; WINSOC - WinsocTouch: pantalla tactil Himax de la Galaxy Tab A8 (SM-X200)
+;
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = System
+ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider    = %ProviderName%
+CatalogFile = WinsocTouch.cat
+DriverVer   =
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+WinsocTouch.sys = 1
+
+[Manufacturer]
+%ProviderName% = Winsoc, NTARM64
+
+[Winsoc.NTARM64]
+%DeviceDesc% = WinsocTouch_Inst, ACPI\WSOC0002
+
+[WinsocTouch_Inst.NT]
+CopyFiles = @WinsocTouch.sys
+
+[WinsocTouch_Inst.NT.HW]
+AddReg = WinsocTouch_Filter
+
+[WinsocTouch_Filter]
+HKR,,"LowerFilters",0x00010000,"vhf"
+
+[WinsocTouch_Inst.NT.Services]
+AddService = WinsocTouch, 0x00000002, WinsocTouch_Service
+
+[WinsocTouch_Service]
+DisplayName   = %DeviceDesc%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %13%\WinsocTouch.sys
+
+[WinsocTouch_Inst.NT.Wdf]
+KmdfService = WinsocTouch, WinsocTouch_WdfSect
+
+[WinsocTouch_WdfSect]
+KmdfLibraryVersion = $KMDFVERSION$
+
+[Strings]
+ProviderName = "WINSOC"
+DiskName     = "WINSOC Drivers"
+DeviceDesc   = "WINSOC pantalla tactil (Himax HX83102E)"

@@ -1,0 +1,71 @@
+;
+; WINSOC - WinsocSd: lector MicroSD de la Galaxy Tab A8 (Unisoc sdhc-r11p1)
+; Miniport de sdport.sys basado en el ejemplo "sdhc" de Microsoft (MS-PL).
+; Version de prueba: SOLO LECTURA.
+;
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = SDHost
+ClassGuid   = {a0a588a4-c46f-4b37-b7ea-c82fe89870c6}
+Provider    = %ProviderName%
+CatalogFile = WinsocSd.cat
+DriverVer   = 11/29/2026,1.0.0.0
+PnpLockdown = 1
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+WinsocSd.sys = 1
+
+[DestinationDirs]
+WinsocSd_Files = 12
+
+[Manufacturer]
+%ProviderName% = Winsoc, NTARM64
+
+[Winsoc.NTARM64]
+%DeviceDesc% = WinsocSd_Inst, ACPI\WSOC0004
+
+[WinsocSd_Files]
+WinsocSd.sys
+
+[WinsocSd_Inst.NT]
+CopyFiles = WinsocSd_Files
+
+[WinsocSd_Inst.NT.HW]
+AddReg = WinsocSd_LocationReg
+
+[WinsocSd_LocationReg]
+HKR,,UINumberDescFormat,,%SlotName%
+
+[WinsocSd_Inst.NT.Services]
+AddService = WinsocSd, 0x00000002, WinsocSd_Service
+
+[WinsocSd_Service]
+DisplayName    = %DeviceDesc%
+ServiceType    = 1
+StartType      = 3
+ErrorControl   = 1
+ServiceBinary  = %12%\WinsocSd.sys
+LoadOrderGroup = System Bus Extender
+AddReg         = WinsocSd_ServiceReg
+
+[WinsocSd_ServiceReg]
+HKR,Parameters,SdCmdFlags,1,    05,01, 06,01, 08,11, 09,19, 0A,19, 0D,11, \
+                                10,01, 11,01, 12,01, 17,01, 18,05, 19,05, \
+                                1A,01, 1B,01, 1C,01, \
+                                20,05, 21,05, 26,05, \
+                                2A,01, \
+                                34,02, 35,02, \
+                                37,01, 38,01, \
+                                22,01, 23,05, 24,01, 25,01
+HKR,Parameters,SdAppCmdFlags,1, 06,01, 0D,01, 16,01, 17,01, 33,01, \
+                                12,01, 19,01, 1A,01, 26,01, 2B,01, \
+                                2C,01, 2D,01, 2E,01, 2F,01, 30,01, 31,01
+
+[Strings]
+ProviderName = "WINSOC"
+DiskName     = "WINSOC Drivers"
+DeviceDesc   = "WINSOC lector MicroSD (Unisoc)"
+SlotName     = "Ranura MicroSD %1!u!"

@@ -1,0 +1,235 @@
+// WINSOC mini-hipervisor EL2 (se copia a HV_BASE, debajo de 4 GB, memoria reservada).
+// - Atrapa los SMC de Windows (HCR_EL2.TSC). PSCI CPU_ON con entrada > 4 GB
+//   (que el firmware seguro de Samsung rechaza) se convierte en CPU_ON a nuestra
+//   entrada baja, que luego salta a la de Windows en EL1.
+// - Todo corre con la MMU de EL2 apagada; datos por nucleo en HV_BASE+0x2000+idx*0x200.
+	.text
+	.globl	hv_start
+hv_start:
+// ---------------- tabla de vectores EL2 (VBAR_EL2 = HV_BASE) ----------------
+	.org	0x000
+	b	.			// EL2t sync
+	.org	0x080
+	b	.
+	.org	0x100
+	b	.
+	.org	0x180
+	b	.
+	.org	0x200
+	b	.			// EL2h sync (no deberia pasar)
+	.org	0x280
+	b	.
+	.org	0x300
+	b	.
+	.org	0x380
+	b	.
+	.org	0x400
+	b	lower_sync		// EL1 AArch64 sync: SMC/HVC de Windows
+	.org	0x480
+	eret
+	.org	0x500
+	eret
+	.org	0x580
+	eret
+	.org	0x600
+	b	.			// EL1 AArch32
+	.org	0x680
+	eret
+	.org	0x700
+	eret
+	.org	0x780
+	eret
+	.org	0x800
+lower_sync:
+	sub	sp, sp, #0xa0
+	stp	x4, x5, [sp, #0x00]
+	stp	x6, x7, [sp, #0x10]
+	stp	x8, x9, [sp, #0x20]
+	stp	x10, x11, [sp, #0x30]
+	stp	x12, x13, [sp, #0x40]
+	stp	x14, x15, [sp, #0x50]
+	stp	x16, x17, [sp, #0x60]
+	str	x30, [sp, #0x70]
+	mrs	x9, esr_el2
+	lsr	x9, x9, #26
+	cmp	x9, #0x17		// SMC64 atrapado
+	b.eq	is_smc
+	cmp	x9, #0x16		// HVC: no hay hipervisor real
+	b.ne	skip_insn
+	mov	x0, #-1			// NOT_SUPPORTED
+	b	out_noadv
+skip_insn:
+	b	out_adv
+is_smc:
+	adr	x10, hv_start
+	ldr	w10, [x10, #0x1FF8]	// 1 = reinicio/apagado por PMIC (tablet)
+	cbz	w10, 1f
+	mov	w11, #0x0009
+	movk	w11, #0x8400, lsl #16	// PSCI SYSTEM_RESET (el de Samsung se congela)
+	cmp	w0, w11
+	b.eq	pmic_reset
+	mov	w11, #0x0008
+	movk	w11, #0x8400, lsl #16	// PSCI SYSTEM_OFF
+	cmp	w0, w11
+	b.eq	pmic_off
+1:	mov	w10, #0x0003
+	movk	w10, #0xC400, lsl #16	// PSCI CPU_ON (SMC64)
+	cmp	w0, w10
+	b.ne	do_smc
+	// indice del nucleo: Aff0 (QEMU) o Aff1 (tablet)
+	and	x11, x1, #0xf
+	ubfx	x12, x1, #8, #4
+	orr	x11, x11, x12
+	adr	x12, hv_start
+	add	x12, x12, #0x2000
+	add	x12, x12, x11, lsl #9	// P = datos del nucleo destino
+	str	x2, [x12, #0]		// entrada real de Windows
+	str	x3, [x12, #8]		// contexto real
+	dsb	sy
+	adr	x2, secondary_entry
+	mov	x3, x12
+do_smc:
+	smc	#0
+out_adv:
+	mrs	x9, elr_el2
+	add	x9, x9, #4		// saltar la instruccion SMC
+	msr	elr_el2, x9
+out_noadv:
+	ldp	x4, x5, [sp, #0x00]
+	ldp	x6, x7, [sp, #0x10]
+	ldp	x8, x9, [sp, #0x20]
+	ldp	x10, x11, [sp, #0x30]
+	ldp	x12, x13, [sp, #0x40]
+	ldp	x14, x15, [sp, #0x50]
+	ldp	x16, x17, [sp, #0x60]
+	ldr	x30, [sp, #0x70]
+	add	sp, sp, #0xa0
+	eret
+
+// ---------------- PMIC SC2730 por el bus ADI (MMU apagada) ------------------
+adi_wait:				// espera FIFO vacia y no llena
+	mov	x3, #0x32100000
+1:	ldr	w4, [x3, #0x30]
+	tbz	w4, #10, 1b
+2:	ldr	w4, [x3, #0x30]
+	tbnz	w4, #11, 2b
+	ret
+adi_read:				// w1 = registro -> w0
+	mov	x3, #0x32100000
+	mov	w4, #0x32120000
+	add	w4, w4, w1
+	str	w4, [x3, #0x28]
+1:	ldr	w0, [x3, #0x2c]
+	tbnz	w0, #31, 1b
+	and	w0, w0, #0xffff
+	ret
+adi_write:				// w1 = registro, w2 = valor
+	mov	x5, x30
+	bl	adi_wait
+	mov	x3, #0x32120000
+	str	w2, [x3, x1]
+	mov	x30, x5
+	ret
+pmic_reset:
+	mov	w1, #0x1BAC		// RST_STATUS = normal
+	bl	adi_read
+	and	w2, w0, #0xffffff00
+	orr	w2, w2, #0x40
+	mov	w1, #0x1BAC
+	bl	adi_write
+	mov	w1, #0x1BF8		// SWRST_CTRL0 |= REG_RST_EN
+	bl	adi_read
+	orr	w2, w0, #0x10
+	mov	w1, #0x1BF8
+	bl	adi_write
+	mov	w1, #0x1824		// SOFT_RST_HW |= 1
+	bl	adi_read
+	orr	w2, w0, #1
+	mov	w1, #0x1824
+	bl	adi_write
+9:	wfi
+	b	9b
+pmic_off:
+	mov	w1, #0x1A48		// SLP_CTRL = LDO_XTL_EN
+	mov	w2, #4
+	bl	adi_write
+	mov	w1, #0x1820		// PWR_PD_HW = PWR_OFF_EN
+	mov	w2, #1
+	bl	adi_write
+9:	wfi
+	b	9b
+
+// ---------------- nucleo secundario recien encendido (EL2, MMU apagada) ------
+// x0 = P (datos del nucleo)
+	.globl	secondary_entry
+secondary_entry:
+	msr	daifset, #0xf
+	mov	x19, x0
+	mrs	x1, CurrentEL
+	cmp	x1, #8
+	b.eq	1f
+	ldr	x1, [x19, #0]		// no estamos en EL2: saltar directo
+	ldr	x0, [x19, #8]
+	br	x1
+1:
+	add	x1, x19, #0x200
+	mov	sp, x1
+	adr	x1, hv_start
+	msr	vbar_el2, x1
+	bl	el2_common
+	mov	x1, #0x0800
+	movk	x1, #0x30d0, lsl #16	// SCTLR_EL1 limpio (MMU apagada)
+	msr	sctlr_el1, x1
+	ldr	x1, [x19, #0]
+	ldr	x0, [x19, #8]
+	msr	elr_el2, x1
+	mov	x1, #0x3c5		// EL1h, interrupciones enmascaradas
+	msr	spsr_el2, x1
+	isb
+	eret
+
+// configuracion comun de EL2 para dejar a Windows en EL1
+el2_common:
+	mov	x1, #3			// EL1PCTEN | EL1PCEN
+	msr	cnthctl_el2, x1
+	msr	cntvoff_el2, xzr
+	mrs	x1, midr_el1
+	msr	vpidr_el2, x1
+	mrs	x1, mpidr_el1
+	msr	vmpidr_el2, x1
+	mov	x1, #0x33ff
+	msr	cptr_el2, x1
+	msr	hstr_el2, xzr
+	mrs	x1, S3_4_C12_C9_5	// ICC_SRE_EL2: SRE + Enable
+	orr	x1, x1, #0xf
+	msr	S3_4_C12_C9_5, x1
+	mov	x1, #7
+	msr	S3_0_C12_C12_5, x1	// ICC_SRE_EL1
+	isb
+	mov	x1, #(1 << 31)		// RW
+	orr	x1, x1, #(1 << 19)	// TSC: atrapar SMC
+	msr	hcr_el2, x1
+	mov	x1, #(3 << 20)
+	msr	cpacr_el1, x1
+	isb
+	ret
+
+// ---------------- prueba de nucleos (diagnostico, antes de Windows) ----------
+// x0 = pagina de registro; anota MPIDR/MIDR/EL y se apaga con PSCI CPU_OFF
+	.globl	checkin_entry
+checkin_entry:
+	msr	daifset, #0xf
+	mrs	x2, mpidr_el1
+	str	x2, [x0, #0x00]
+	mrs	x2, midr_el1
+	str	x2, [x0, #0x08]
+	mrs	x2, CurrentEL
+	str	x2, [x0, #0x10]
+	dsb	sy
+	mov	w0, #0x0002
+	movk	w0, #0x8400, lsl #16	// PSCI CPU_OFF
+	smc	#0
+1:	wfi
+	b	1b
+	.globl	hv_end
+hv_end:

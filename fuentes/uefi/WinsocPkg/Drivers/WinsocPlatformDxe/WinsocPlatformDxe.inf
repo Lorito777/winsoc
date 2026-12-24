@@ -1,0 +1,55 @@
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = WinsocPlatformDxe
+  FILE_GUID                      = 5a0d1c2e-3b4f-4a6d-8e7f-90a1b2c3d4e9
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = WinsocPlatformEntry
+
+[Sources]
+  WinsocPlatformDxe.c
+  temp_bateria.h
+  medidor.h
+  HvBlob.h
+
+[Sources.AARCH64]
+  El1Switch.S
+
+[Packages]
+  ArmPkg/ArmPkg.dec
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  WinsocPkg/WinsocPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  MemoryAllocationLib
+  PcdLib
+  UefiBootServicesTableLib
+  UefiRuntimeServicesTableLib
+  UefiDriverEntryPoint
+  ArmSmcLib
+  CacheMaintenanceLib
+  TimerLib
+  IoLib
+  PrintLib
+  UefiLib
+
+[FixedPcd]
+  gWinsocPkgTokenSpaceGuid.PcdWinsocQemu
+
+[Protocols]
+  gEfiBlockIoProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid
+  gEfiSmbiosProtocolGuid
+
+[Guids]
+  gEfiEventReadyToBootGuid
+  gEfiAcpiTableGuid
+  gEfiEndOfDxeEventGroupGuid
+  gEdkiiPlatformHasAcpiGuid
+
+[Depex]
+  gEfiSmbiosProtocolGuid

@@ -1,0 +1,467 @@
+From 194127e05d308ec5366e4045e5109f46640b9a9f Mon Sep 17 00:00:00 2001
+From: winsoc <winsoc@local>
+Date: Thu, 10 Dec 2026 11:49:39 -0500
+Subject: [PATCH] T618 (Galaxy Tab A8): port de maliwddm v0.5.0.630 -
+ PMU/relojes Unisoc, sin VOP2/TSADC/CRU, primario en el panel 0x9E000000,
+ segmento 1.75 GB, diagnosticos T_*
+
+---
+ drivers/common/maligpu.c      | 17 ++++++++++++++
+ drivers/common/maligpu.h      |  5 ++++
+ drivers/maliwddm/adapter.c    | 22 +++++++++++++++++-
+ drivers/maliwddm/backlight.c  |  8 +++++++
+ drivers/maliwddm/cache_t618.c | 22 ++++++++++++++++++
+ drivers/maliwddm/command.c    | 43 ++++++++++++++++++++++++++++++++++-
+ drivers/maliwddm/display.c    | 21 +++++++++++++++++
+ drivers/maliwddm/maliwddm.h   | 14 ++++++++++++
+ drivers/maliwddm/memory.c     | 13 ++++++++++-
+ drivers/maliwddm/pcw_t618.c   |  7 ++++++
+ drivers/maliwddm/probe.c      | 31 +++++++++++++++++++++++++
+ drivers/maliwddm/rt_t618.c    | 11 +++++++++
+ drivers/maliwddm/scanout.c    |  4 ++++
+ 13 files changed, 215 insertions(+), 3 deletions(-)
+ create mode 100644 drivers/maliwddm/cache_t618.c
+ create mode 100644 drivers/maliwddm/pcw_t618.c
+ create mode 100644 drivers/maliwddm/rt_t618.c
+
+diff --git a/drivers/common/maligpu.c b/drivers/common/maligpu.c
+index 68344fe..66ef68f 100644
+--- a/drivers/common/maligpu.c
++++ b/drivers/common/maligpu.c
+@@ -24,6 +24,22 @@ enum { STEP_PMU = 1, STEP_ID, STEP_RESET, STEP_POWER, STEP_MMU, STEP_READY };
+  * domain is off or its bus is idle is an SError, so look before touching. */
+ static BOOLEAN PmuSaysGpuIsOn(void)
+ {
++#if MW_T618
++    /* T618 (sharkl5pro): PMU_APB 0x327E0000. RF_PD_GPU_TOP_CFG0 (0x30) bit 25 = forzada apagada;
++     * RF_PWR_STATUS3_DBG (0x10C) bits [15:8] = estado de PD_GPU_TOP (0 = encendida). La UEFI
++     * WINSOC prende ademas los gates de reloj de GPU_APB (0x60100004/8/C). */
++    PHYSICAL_ADDRESS pa;
++    volatile ULONG *pmu;
++    ULONG cfg, st;
++    pa.QuadPart = 0x327E0000ULL;
++    pmu = (volatile ULONG *)MmMapIoSpaceEx(pa, 0x1000, PAGE_READWRITE | PAGE_NOCACHE);
++    if (pmu == NULL)
++        return FALSE;
++    cfg = READ_REGISTER_ULONG((PULONG)((PUCHAR)pmu + 0x30));
++    st = READ_REGISTER_ULONG((PULONG)((PUCHAR)pmu + 0x10C));
++    MmUnmapIoSpace((PVOID)pmu, 0x1000);
++    return ((cfg >> 25) & 1) == 0 && ((st >> 8) & 0xFF) == 0;
++#else
+     PHYSICAL_ADDRESS pa;
+     volatile ULONG *pmu;
+     ULONG status, ack;
+@@ -36,6 +52,7 @@ static BOOLEAN PmuSaysGpuIsOn(void)
+     ack = READ_REGISTER_ULONG((PULONG)((PUCHAR)pmu + PMU_ACK0));
+     MmUnmapIoSpace((PVOID)pmu, 0x1000);
+     return ((status >> 25) & 1) == 0 && (ack & 1) == 0;
++#endif
+ }
+ 
+ static void ReadFeatures(MK_GPU *Gpu)
+diff --git a/drivers/common/maligpu.h b/drivers/common/maligpu.h
+index 85c9bf7..d88c1a2 100644
+--- a/drivers/common/maligpu.h
++++ b/drivers/common/maligpu.h
+@@ -10,6 +10,11 @@
+  * registers on the board, M3 and M4 the rest.
+  */
+ #pragma once
++
++/* WINSOC: 1 = Samsung Galaxy Tab A8 (Unisoc T618) en vez de Rockchip RK3576. */
++#ifndef MW_T618
++#define MW_T618 0
++#endif
+ #include <ntddk.h>
+ 
+ /* ---- registers (names and offsets as in Linux panfrost_regs.h) ---- */
+diff --git a/drivers/maliwddm/adapter.c b/drivers/maliwddm/adapter.c
+index 9113854..368dd02 100644
+--- a/drivers/maliwddm/adapter.c
++++ b/drivers/maliwddm/adapter.c
+@@ -238,6 +238,10 @@ static GUID MwGpuRailGuid = { 0x7701c75f, 0xf454, 0x4aab, { 0x94, 0x45, 0x11, 0x
+ 
+ static PUCHAR TsadcMapIfRunning(MW_ADAPTER *A)
+ {
++#if MW_T618
++    UNREFERENCED_PARAMETER(A);
++    return NULL;   /* T618: sin TSADC de Rockchip; la guardia termica queda apagada (y con ella nada sobre 600 MHz) */
++#endif
+     PHYSICAL_ADDRESS pa;
+     PUCHAR cru, ts;
+     ULONG gate, rst, autocon;
+@@ -444,7 +448,7 @@ static void GpuRailInit(MW_ADAPTER *A)
+ 
+     /* Mapped for the whole start: every clock change is written from the
+      * interrupt's level, between two job chains (gpuclk_calc.h). */
+-    if (A->CruClkVa == NULL) {
++    if (A->CruClkVa == NULL && !MW_T618) {
+         PHYSICAL_ADDRESS pa;
+         pa.QuadPart = MW_CRU_CLKSEL165 & ~0xFFFu;
+         A->CruClkVa = (PUCHAR)MmMapIoSpaceEx(pa, PAGE_SIZE, PAGE_READWRITE | PAGE_NOCACHE);
+@@ -530,6 +534,10 @@ PDRIVER_OBJECT MwDriverObject;
+ 
+ static void ClkApply(MW_ADAPTER *A)
+ {
++#if MW_T618
++    UNREFERENCED_PARAMETER(A);
++    return;   /* T618: el reloj de la GPU lo pone la UEFI (384 MHz); sin DVFS por ahora */
++#endif
+     ULONG want = A->ClkPending, cur, w[2], n;
+     PUCHAR reg = A->CruClkVa;
+     unsigned long hz;
+@@ -586,6 +594,10 @@ static BOOLEAN ClkHighNowOrSoon(MW_ADAPTER *A)
+ 
+ static NTSTATUS GpuClkWrite(MW_ADAPTER *A, ULONG Parent, ULONG Div)
+ {
++#if MW_T618
++    UNREFERENCED_PARAMETER(A); UNREFERENCED_PARAMETER(Parent); UNREFERENCED_PARAMETER(Div);
++    return STATUS_NOT_SUPPORTED;   /* T618: ver ClkApply */
++#endif
+     PUCHAR reg;
+     ULONG hz, cur;
+     BOOLEAN high;
+@@ -1278,6 +1290,10 @@ int MwGpuTempMilliC(MW_ADAPTER *A, long *MilliC)
+ /* The GPU clock as the CRU has it now, in Hz; 0 when not known. */
+ ULONG MwGpuClkHzNow(MW_ADAPTER *A)
+ {
++#if MW_T618
++    UNREFERENCED_PARAMETER(A);
++    return 384000000u;   /* T618: GPU_APB CLK_GPU_CORE = TWPLL 384M (lo pone la UEFI) */
++#endif
+     PHYSICAL_ADDRESS pa;
+     PUCHAR reg = A->CruClkVa;
+     ULONG v;
+@@ -1676,6 +1692,10 @@ static void Stats(MW_ADAPTER *A, MW_ESCAPE_STATS_DATA *D, UINT Size)
+  * read of a CRU register this driver already writes (GpuClkWrite). */
+ static void GpuClkRead(mw_u32 *Raw, mw_u32 *Hz)
+ {
++#if MW_T618
++    *Raw = 0x11; *Hz = 384000000u;
++    return;
++#endif
+     PHYSICAL_ADDRESS pa;
+     PUCHAR reg;
+     ULONG v;
+diff --git a/drivers/maliwddm/backlight.c b/drivers/maliwddm/backlight.c
+index c03e2bb..adb9a6a 100644
+--- a/drivers/maliwddm/backlight.c
++++ b/drivers/maliwddm/backlight.c
+@@ -287,6 +287,10 @@ NTSTATUS MwBacklightQueryInterface(MW_ADAPTER *A, PQUERY_INTERFACE Qi)
+ /* The second memory resource of GPU0, if there is one. */
+ static BOOLEAN BlFindResource(MW_ADAPTER *A, PHYSICAL_ADDRESS *Pa, ULONG *Len)
+ {
++#if MW_T618
++    UNREFERENCED_PARAMETER(A); UNREFERENCED_PARAMETER(Pa); UNREFERENCED_PARAMETER(Len);
++    return FALSE;   /* T618: el segundo recurso de GPU0 es GPU_APB, no un PWM */
++#endif
+     DXGK_DEVICE_INFO info;
+     ULONG seen = 0;
+ 
+@@ -314,6 +318,10 @@ static BOOLEAN BlFindResource(MW_ADAPTER *A, PHYSICAL_ADDRESS *Pa, ULONG *Len)
+  * mapped or read. PASSIVE_LEVEL. */
+ BOOLEAN MwBacklightPresent(MW_ADAPTER *A)
+ {
++#if MW_T618
++    UNREFERENCED_PARAMETER(A);
++    return TRUE;   /* T618: panel DSI siempre (HdmiHpd queda en 0) */
++#endif
+     PHYSICAL_ADDRESS pa;
+     ULONG len = 0;
+ 
+diff --git a/drivers/maliwddm/cache_t618.c b/drivers/maliwddm/cache_t618.c
+new file mode 100644
+index 0000000..0182df3
+--- /dev/null
++++ b/drivers/maliwddm/cache_t618.c
+@@ -0,0 +1,22 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* T618 (WINSOC): cache.asm reescrito en C con asm en linea (clang no ensambla armasm). */
++#include <ntddk.h>
++static __inline unsigned long long Line(void)
++{
++    unsigned long long ctr; __asm__ volatile("mrs %0, ctr_el0" : "=r"(ctr));
++    return 4ull << ((ctr >> 16) & 0xF);
++}
++VOID MwDcClean(PVOID Va, SIZE_T Length)
++{
++    unsigned long long l, a, e;
++    if (Length) { l = Line(); a = (unsigned long long)Va & ~(l - 1); e = (unsigned long long)Va + Length;
++        for (; a < e; a += l) __asm__ volatile("dc cvac, %0" : : "r"(a) : "memory"); }
++    __asm__ volatile("dsb sy" : : : "memory");
++}
++VOID MwDcCleanInvalidate(PVOID Va, SIZE_T Length)
++{
++    unsigned long long l, a, e;
++    if (Length) { l = Line(); a = (unsigned long long)Va & ~(l - 1); e = (unsigned long long)Va + Length;
++        for (; a < e; a += l) __asm__ volatile("dc civac, %0" : : "r"(a) : "memory"); }
++    __asm__ volatile("dsb sy" : : : "memory");
++}
+diff --git a/drivers/maliwddm/command.c b/drivers/maliwddm/command.c
+index cb4c7d6..3cb7cc0 100644
+--- a/drivers/maliwddm/command.c
++++ b/drivers/maliwddm/command.c
+@@ -453,7 +453,7 @@ static void DoPresentPinned(MW_ADAPTER *A, const MW_PRESENT_OP *Op, PMDL SrcMdl,
+         sw = s2->FbW;
+         sh = s2->FbH;
+         s2->Blts++;
+-    } else if (Op->Dst != NULL && (Op->Dst->Flags & MW_ALLOC_PRIMARY) && A->FbVa != NULL) {
++    } else if (Op->Dst != NULL && (Op->Dst->Flags & MW_ALLOC_PRIMARY) && A->FbVa != NULL && !A->T618AllocDst) {
+         UINT lw, lh;
+         A->Hdmi.ToFbFrom = 2;
+         MwScanToFb(A);          /* a blt goes to the framebuffer: show it */
+@@ -546,6 +546,24 @@ static void DoPresentPinned(MW_ADAPTER *A, const MW_PRESENT_OP *Op, PMDL SrcMdl,
+     if (rot != 0)
+         A->RotPresents++;
+     MwTickAdd(&A->PresentBltTicks, &longest, t0);
++#if MW_T618
++    /* T618 (sin scan-out): el blt al primario fue directo a la pantalla; se repite sobre el
++     * primario mismo, para que un flip posterior de ese primario no copie una hoja vieja (negra). */
++    if (!A->T618AllocDst && rot == 0 && DstMdl != NULL && Op->Dst != NULL && (Op->Dst->Flags & MW_ALLOC_PRIMARY) &&
++        !(MwDualOn(A) && MwDualSourceOfAlloc(A, Op->Dst) == 1)) {
++        A->T618AllocDst = TRUE;
++        DoPresentPinned(A, Op, SrcMdl, DstMdl);
++        A->T618AllocDst = FALSE;
++        if (Op->Dst->Flags & MW_ALLOC_CACHED) {
++            /* lo escrito por la CPU, a la RAM: la GPU lo puede leer o pisar despues */
++            PUCHAR va = AllocationVa(Op->Dst, DstMdl);
++            ULONG pitch = Op->Dst->Pitch ? Op->Dst->Pitch : Op->Dst->Width * 4;
++            if (va != NULL)
++                MwDcClean(va, (SIZE_T)pitch * Op->Dst->Height);
++        }
++        A->T618DualBlts++;
++    }
++#endif
+ }
+ 
+ /* The allocations are the ones DxgkDdiPresent saw only if they are still
+@@ -1032,6 +1050,29 @@ static void ShowPrimary(MW_ADAPTER *A, MW_ALLOCATION *P)
+         return;
+     }
+     src += (SIZE_T)P->MdlPage << PAGE_SHIFT;
++#if MW_T618
++    /* T618: la Mali escribio el primario en RAM sin pasar por las caches del CPU; antes de
++     * copiarlo con el CPU se descartan las lineas viejas (si no, se copia lo de antes: negro). */
++    {
++        SIZE_T bytes = (SIZE_T)(P->Pitch ? P->Pitch : (P->Width ? P->Width : sw) * 4) * (P->Height ? P->Height : sh);
++        if (bytes > P->Size && P->Size != 0)
++            bytes = P->Size;
++        MwDcCleanInvalidate(src, bytes);
++        /* diagnostico: que trae el primario (muestras) */
++        {
++            ULONG pw = P->Pitch ? P->Pitch : (P->Width ? P->Width : sw) * 4, ph = P->Height ? P->Height : sh, nz = 0, i;
++            for (i = 0; i < 64; i++) {
++                ULONG yy = (ph * (i / 8 + 1)) / 9, xx = ((pw / 4) * (i % 8 + 1)) / 9;
++                ULONG v = *(volatile ULONG *)(src + (SIZE_T)yy * pw + (SIZE_T)xx * 4);
++                if ((v & 0xFFFFFF) != 0) nz++;
++                if (i == 36) A->T618SrcCenter = v;
++            }
++            A->T618SrcNonZero = nz;
++            A->T618SrcW = P->Width; A->T618SrcH = P->Height; A->T618SrcPitch = P->Pitch;
++            A->T618SrcSize = (ULONG)P->Size; A->T618SrcFlags = P->Flags;
++        }
++    }
++#endif
+     {
+         UINT deg = MwFlipDegrees(A, P);
+         if (deg != 0) {
+diff --git a/drivers/maliwddm/display.c b/drivers/maliwddm/display.c
+index 9669d69..a1d4bd5 100644
+--- a/drivers/maliwddm/display.c
++++ b/drivers/maliwddm/display.c
+@@ -353,6 +353,27 @@ NTSTATUS MwDisplayStart(MW_ADAPTER *A)
+     MwLog(A, L"AcquirePostDisplay", (ULONG)st);
+     MwBc("DxgkCbAcquirePostDisplayOwnership 0x%08x: %ux%u pitch %u format %u", (ULONG)st,
+          A->Fb.Width, A->Fb.Height, A->Fb.Pitch, (ULONG)A->Fb.ColorFormat);
++    MwLog(A, L"PostFbW", A->Fb.Width);
++    MwLog(A, L"PostFbH", A->Fb.Height);
++    MwLog(A, L"PostFbPitch", A->Fb.Pitch);
++    MwLog(A, L"PostFbFormat", (ULONG)A->Fb.ColorFormat);
++    MwLog(A, L"PostFbPaLo", (ULONG)A->Fb.PhysicAddress.QuadPart);
++#if MW_T618
++    /* T618 (WINSOC): la memoria de video del panel que la UEFI le da a Windows (GOP modo 1):
++     * 0x9E000000, 1200x1920 vertical, XRGB8888. Windows la gira a horizontal por su cuenta.
++     * Si dxgkrnl no la entrega (no hubo POST de Basic Display), se usa directamente. */
++    if (!NT_SUCCESS(st) || A->Fb.Width == 0 || BytesPerPixel(A->Fb.ColorFormat) == 0) {
++        RtlZeroMemory(&A->Fb, sizeof(A->Fb));
++        A->Fb.Width = 1200;
++        A->Fb.Height = 1920;
++        A->Fb.Pitch = 1200 * 4;
++        A->Fb.ColorFormat = D3DDDIFMT_X8R8G8B8;
++        A->Fb.PhysicAddress.QuadPart = 0x9E000000LL;   /* el panel mismo (GOP modo 1), vertical */
++        A->Fb.TargetId = 0;
++        st = STATUS_SUCCESS;
++        MwLog(A, L"T618FbFixed", 1);
++    }
++#endif
+     if (!NT_SUCCESS(st) || A->Fb.Width == 0 || BytesPerPixel(A->Fb.ColorFormat) == 0)
+         return STATUS_UNSUCCESSFUL;
+     MwLog(A, L"FbWidth", A->Fb.Width);
+diff --git a/drivers/maliwddm/maliwddm.h b/drivers/maliwddm/maliwddm.h
+index 4b4b738..348414a 100644
+--- a/drivers/maliwddm/maliwddm.h
++++ b/drivers/maliwddm/maliwddm.h
+@@ -10,6 +10,12 @@
+  * one open WDDM driver with a Mesa d3d10umd user-mode side.
+  */
+ #pragma once
++
++/* WINSOC: 1 = Samsung Galaxy Tab A8 (Unisoc T618) en vez de Rockchip RK3576. */
++#ifndef MW_T618
++#define MW_T618 0
++#endif
++#define MW_T618_STDPRIM 0x40000000u   /* T618: primario compartido de dxgkrnl (no se cachea) */
+ #include <ntddk.h>
+ #include <dispmprt.h>
+ #include <ntstrsafe.h>
+@@ -31,7 +37,13 @@
+ 
+ #define MW_TAG                  'dwlM'
+ #define MW_SEGMENT_ID           1           /* the aperture segment */
++#if MW_T618
++/* T618: 1 GB se llena (pico de 795 MB medido con el escritorio a 1200x1920, y Mesa
++ * recibe ENOMEM en CREATE_BO). La tablet tiene ~3.5 GB para Windows: 1.75 GB. */
++#define MW_SEGMENT_SIZE         (0x70000000ULL)
++#else
+ #define MW_SEGMENT_SIZE         (1024ULL * 1024 * 1024)
++#endif
+ #define MW_QUEUE_DEPTH          16          /* submissions the KMD holds */
+ 
+ /* 1: a render-only adapter (no VidPN sources or children; another device's
+@@ -559,6 +571,8 @@ struct _MW_ADAPTER {
+     /* Which way each flip went (MwSetVidPnSourceAddress): scanned out there,
+      * or left to the copy, and why (MwScanWhy). */
+     ULONG FlipsScanned, WhyScanOff, WhyNotMapped, WhyRotated, WhyInvisible;
++    BOOLEAN T618AllocDst; ULONG T618DualBlts;
++    ULONG T618SrcCenter, T618SrcNonZero, T618SrcW, T618SrcH, T618SrcPitch, T618SrcSize, T618SrcFlags;
+     ULONG LastPath;             /* the last flip shown: 1 scanned out, 2 copied, 3 copied and turned */
+     ULONG64 CopyBytesAvoided;
+     ULONG64 FlipCallTicks, FlipCallMaxTicks;
+diff --git a/drivers/maliwddm/memory.c b/drivers/maliwddm/memory.c
+index 68dfb2c..977e4db 100644
+--- a/drivers/maliwddm/memory.c
++++ b/drivers/maliwddm/memory.c
+@@ -264,6 +264,14 @@ static NTSTATUS NewAllocation(MW_ADAPTER *A, const MW_ALLOCATION_INFO *In, DXGK_
+     alloc->Pages = pages;
+     alloc->Size = (SIZE_T)pages << PAGE_SHIFT;
+     alloc->Flags = In->Flags;
++#if MW_T618
++    /* T618 (sin scan-out): cada cuadro del primario lo lee la CPU para copiarlo al panel.
++     * Combinado (WC) se lee a ~100 MB/s (9 MB por cuadro: ~10 fps); con cache, a GB/s.
++     * Quien lo lee primero invalida (ShowPrimary, DoPresentPinned); quien lo escribe con
++     * la CPU lo limpia despues (el blt doble de T618). */
++    /* (v626-v629 marcaban los primarios como CACHED: VidMm no crea un primario cacheado en
++     * este segmento, Mesa recibe ENOMEM en CREATE_BO y DWM queda en bucle. Quitado en v630.) */
++#endif
+     alloc->Width = In->Width;
+     alloc->Height = In->Height;
+     alloc->Pitch = In->Pitch;
+@@ -306,7 +314,7 @@ static NTSTATUS NewAllocation(MW_ADAPTER *A, const MW_ALLOCATION_INFO *In, DXGK_
+     /* VidMm backs an allocation with write-combined pages unless told
+      * otherwise, and the CPU reads those at about 100 MB/s: a 2560x1440
+      * present took 80 ms in the blt alone (2026-11-27). */
+-    if (In->Flags & MW_ALLOC_CACHED)
++    if (alloc->Flags & MW_ALLOC_CACHED)
+         Out->Flags.Cached = TRUE;
+     return STATUS_SUCCESS;
+ }
+@@ -433,6 +441,9 @@ NTSTATUS APIENTRY MwGetStandardAllocationDriverData(IN_CONST_HANDLE hAdapter,
+         h = Arg->pCreateSharedPrimarySurfaceData->Height;
+         f = Arg->pCreateSharedPrimarySurfaceData->Format;
+         flags |= MW_ALLOC_PRIMARY;
++#if MW_T618
++        flags |= MW_T618_STDPRIM;   /* el primario compartido de dxgkrnl: se queda combinado (WC) */
++#endif
+         break;
+     case D3DKMDT_STANDARDALLOCATION_SHADOWSURFACE:
+         w = Arg->pCreateShadowSurfaceData->Width;
+diff --git a/drivers/maliwddm/pcw_t618.c b/drivers/maliwddm/pcw_t618.c
+new file mode 100644
+index 0000000..528a2b0
+--- /dev/null
++++ b/drivers/maliwddm/pcw_t618.c
+@@ -0,0 +1,7 @@
++// SPDX-License-Identifier: GPL-2.0
++/* T618 (WINSOC): sin contadores de rendimiento (pcw.c necesita el header que genera ctrpp). */
++#include "maliwddm.h"
++void MwPcwInit(void) {}
++void MwPcwExit(void) {}
++void MwPcwAttach(MW_ADAPTER *A) { UNREFERENCED_PARAMETER(A); }
++void MwPcwDetach(MW_ADAPTER *A) { UNREFERENCED_PARAMETER(A); }
+diff --git a/drivers/maliwddm/probe.c b/drivers/maliwddm/probe.c
+index d99e268..4d4a2a2 100644
+--- a/drivers/maliwddm/probe.c
++++ b/drivers/maliwddm/probe.c
+@@ -632,6 +632,37 @@ static void WatchdogTick(MW_WATCHDOG *W, ULONG Seconds)
+         PutDword(key, L"Wd_Seconds", Seconds);
+         PutString(key, L"Wd_Recent", RecentFormat(A));
+         PutDword(key, L"Wd_Visible", A->SourceVisible);
++#if MW_T618
++        PutDword(key, L"T_FlipCopies", A->FlipCopies);
++        PutDword(key, L"T_FlipCopySkips", A->FlipCopySkips);
++        PutDword(key, L"T_WhyScanOff", A->WhyScanOff);
++        PutDword(key, L"T_WhyInvisible", A->WhyInvisible);
++        PutDword(key, L"T_WhyNotMapped", A->WhyNotMapped);
++        PutDword(key, L"T_LastPath", A->LastPath);
++        PutDword(key, L"T_FbVaSet", A->FbVa != NULL);
++        PutDword(key, L"T_SrcCenter", A->T618SrcCenter);
++        PutDword(key, L"T_SrcNonZero", A->T618SrcNonZero);
++        PutDword(key, L"T_SrcW", A->T618SrcW);
++        PutDword(key, L"T_SrcH", A->T618SrcH);
++        PutDword(key, L"T_SrcPitch", A->T618SrcPitch);
++        PutDword(key, L"T_SrcSize", A->T618SrcSize);
++        PutDword(key, L"T_SrcFlags", A->T618SrcFlags);
++        PutDword(key, L"T_RotDeg", A->RotDeg);
++        PutDword(key, L"T_DualBlts", A->T618DualBlts);
++        PutDword(key, L"T_PresentBlts", A->PresentBlts);
++        PutDword(key, L"T_PresentSkips", A->PresentSkips);
++        PutDword(key, L"T_FbPitch", A->Fb.Pitch);
++        PutDword(key, L"T_MemMB", (ULONG)(A->MemBytes >> 20));
++        PutDword(key, L"T_MemPeakMB", (ULONG)(A->MemPeakBytes >> 20));
++        PutDword(key, L"T_MemCount", (ULONG)A->MemCount);
++        PutDword(key, L"T_MemResident", (ULONG)A->MemResidentCount);
++        PutDword(key, L"T_MemCreates", (ULONG)A->MemCreates);
++        PutDword(key, L"T_MemDestroys", (ULONG)A->MemDestroys);
++        PutDword(key, L"T_MemCreateFails", (ULONG)A->MemCreateFails);
++        PutDword(key, L"T_MemNoSlot", (ULONG)A->MemNoSlot);
++        PutDword(key, L"T_MapFails", A->MapFails);
++        PutDword(key, L"T_VaFreePages", A->GpuUp ? RtlNumberOfClearBits(&A->Gpu.VaMap) : 0);
++#endif
+         PutDword(key, L"Wd_SinceDdiMs", RecentTick != 0 ? MsSince(A, RecentTick) : 0xFFFFFFFFu);
+         PutString(key, L"Wd_Stall", stall ? stallText : L"none");
+         if (last != NULL) {
+diff --git a/drivers/maliwddm/rt_t618.c b/drivers/maliwddm/rt_t618.c
+new file mode 100644
+index 0000000..534bbcd
+--- /dev/null
++++ b/drivers/maliwddm/rt_t618.c
+@@ -0,0 +1,11 @@
++// SPDX-License-Identifier: GPL-2.0
++/* T618 (WINSOC): piezas de runtime que MSVC trae y clang/lld no.
++ *  - __security_push_cookie / __security_pop_cookie (displib.lib las llama): sin proteccion extra, solo ret
++ *    (no tocan registros ni pila, se llaman con la pila ya armada).
++ *  - _InterlockedAdd64: intrinseco de MSVC; aqui con el builtin atomico. */
++__asm__(".globl __security_push_cookie\n__security_push_cookie:\n ret\n"
++        ".globl __security_pop_cookie\n__security_pop_cookie:\n ret\n");
++long long _InterlockedAdd64(long long volatile *p, long long v)
++{
++    return __atomic_add_fetch(p, v, __ATOMIC_SEQ_CST);
++}
+diff --git a/drivers/maliwddm/scanout.c b/drivers/maliwddm/scanout.c
+index 911f726..d64d06d 100644
+--- a/drivers/maliwddm/scanout.c
++++ b/drivers/maliwddm/scanout.c
+@@ -159,6 +159,10 @@ static BOOLEAN WaitStatus(MW_ADAPTER *A, ULONG Mask, ULONG Want)
+  * framebuffer is known. */
+ void MwScanStart(MW_ADAPTER *A)
+ {
++#if MW_T618
++    A->ScanReady = FALSE;   /* T618: no hay VOP2; ScanOut queda apagado */
++    return;
++#endif
+     PHYSICAL_ADDRESS lo = {0}, hi, vop;
+     ULONG64 fb = (ULONG64)A->Fb.PhysicAddress.QuadPart;
+     ULONG64 res = A->Hdmi.ResVa != NULL ? (ULONG64)A->Hdmi.ResPa.QuadPart : 0;
+-- 
+2.43.0
+

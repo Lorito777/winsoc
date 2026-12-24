@@ -1,0 +1,18 @@
+LIBRARY sdport.sys
+EXPORTS
+SdPortCompleteRequest
+SdPortGetPciConfigSpace
+SdPortInitialize
+SdPortReadRegisterBufferUchar
+SdPortReadRegisterBufferUlong
+SdPortReadRegisterBufferUshort
+SdPortReadRegisterUchar
+SdPortReadRegisterUlong
+SdPortReadRegisterUshort
+SdPortWait
+SdPortWriteRegisterBufferUchar
+SdPortWriteRegisterBufferUlong
+SdPortWriteRegisterBufferUshort
+SdPortWriteRegisterUchar
+SdPortWriteRegisterUlong
+SdPortWriteRegisterUshort

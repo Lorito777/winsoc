@@ -1,0 +1,86 @@
+# WINSOC: Windows 11 en la Samsung Galaxy Tab A8 (SM-X200)
+
+*[In English](README.md)*
+
+Windows 11 ARM64 corriendo directo sobre la tablet, sin máquina virtual y sin microSD. Unisoc T618, 4 GB de RAM.
+
+> **Lee esto antes de tocar nada**
+> - Instalar WINSOC **borra tus datos y Android**. Puedes volver a Android con el firmware oficial.
+> - Desbloquear el bootloader anula la garantía y **Knox no se recupera nunca**, ni volviendo a Android.
+> - Windows queda en **modo de prueba**: acepta drivers firmados con certificados de prueba, así que está menos protegido. Algunos juegos con antitrampas y apps de bancos pueden no abrir.
+> - Es un proyecto de aficionados. **Lo usas bajo tu propio riesgo**: no respondemos por tablets, baterías ni datos.
+> - No dejes la tablet cargando sin vigilancia, sobre todo si la batería está vieja o inflada.
+
+## Descarga
+
+**[WINSOC v1.0 (zip)](https://github.com/Lorito777/winsoc/releases/latest/download/WINSOC_SM-X200.zip)**, 91 MB
+
+SHA-256: `80ba95e28f2618328168807e19fff57d65787896ca11aa19c40ab547b84f8026`
+
+## ¿Sirve en mi tablet?
+
+| Modelo | ¿Sirve? |
+|---|---|
+| SM-X200 (WiFi), 4 GB de RAM | **Sí** |
+| SM-X200, 3 GB de RAM | No. El instalador la rechaza |
+| SM-X205 (con SIM) | No. El instalador la rechaza |
+| Otras Tab A8 | No |
+
+Firmware probado: **X200XXS6DYG6** (Android 14).
+
+## Qué funciona
+
+| | |
+|---|---|
+| Pantalla, brillo y táctil de 10 dedos | ✅ |
+| GPU Mali-G52: escritorio y Direct3D 10.1 | ✅ |
+| WiFi 2,4 GHz (WPA2) y Bluetooth | ✅ |
+| Parlantes | ✅ |
+| Batería, carga y pausa por temperatura | ✅ |
+| Carga con la tablet apagada, con porcentaje | ✅ |
+| microSD | ✅ solo lectura; se mete con la tablet apagada |
+| Video por hardware H.264 y VP9 hasta 1080p | ✅ en Edge |
+| Video AV1 y 4K | ⚠️ lo hace la CPU, puede ir lento |
+| Micrófono, audífonos, cámaras, sensores | ❌ |
+| Suspender e hibernar | ❌ |
+
+La CPU trabaja a la velocidad que deja el bootloader, entre 1,2 y 1,5 GHz. Es a propósito: **este proyecto no toca reguladores, voltajes ni frecuencias del procesador.**
+
+## Instalar
+
+Sigue la **[guía paso a paso](GUIA.md)**.
+
+## Código fuente
+
+| Dónde | Qué |
+|---|---|
+| [`fuentes/`](fuentes) | UEFI, drivers de Windows, programa del WiFi, taller y herramientas |
+| [vsp-del-diablo](https://github.com/Lorito777/vsp-del-diablo/tree/pulido-22dic) | Driver de la GPU (GPL-2.0), parches de Mesa y decodificador de video |
+
+Licencia: [GPL-2.0](LICENSE) para el código propio. Lo que parte de otros proyectos conserva la suya: microSD y pantalla básica (MS-PL) y UEFI (BSD-2-Clause-Patent).
+
+## Qué NO hay en este repositorio
+
+Nada de firmware ni datos de Samsung. Lo que hace falta sale de dos sitios:
+- del **firmware oficial que descarga cada quien**, con el que un programa arma el archivo de Odin;
+- de **tu propia tablet**, que copia sus archivos de WiFi, sonido y táctil durante la instalación.
+
+Tampoco verás un `vbmeta` modificado. En esta tablet eso causa un bucle de arranque.
+
+## Cómo se hizo
+
+La historia completa, con los errores incluidos, está en **[HISTORIA.md](HISTORIA.md)**.
+
+## Créditos
+
+- **[gahingwoo/wddm-mali](https://github.com/gahingwoo/wddm-mali)** (GPL-2.0): el driver de la GPU nace de ahí. Sin ese trabajo no habría Direct3D.
+- **[Mesa](https://mesa3d.org)** (MIT): Panfrost y el lado que dibuja.
+- **[TianoCore edk2](https://github.com/tianocore/edk2)** (BSD-2-Clause-Patent): la base de la UEFI.
+- **Kernel de Samsung para la SM-X200** (GPL-2.0): la documentación más honesta que existe de este hardware.
+- **Ejemplos de drivers de Microsoft** (MS-PL): base de los de pantalla básica y microSD.
+- **[libvpx](https://chromium.googlesource.com/webm/libvpx)** y **FFmpeg**: referencia para comprobar el video cuadro por cuadro.
+- **BusyBox** (GPL-2.0): el sistema mínimo del taller de instalación.
+
+Hecho con ayuda de Claude, de Anthropic.
+
+No está afiliado a Samsung, Microsoft, Unisoc ni Arm. Windows necesita su propia licencia.

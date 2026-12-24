@@ -1,0 +1,70 @@
+/** @file
+  WINSOC - MADT: GICv3 + 8 nucleos (6x Cortex-A55 + 2x Cortex-A75)
+  MPIDR del device tree de Samsung: 0x000, 0x100, ... 0x700.
+  PMU: SPIs 112-119 (GSIV 144-151).  Mantenimiento VGIC: PPI 9 (GSIV 25).
+  SPDX-License-Identifier: BSD-2-Clause-Patent
+**/
+#include "Winsoc.h"
+
+#pragma pack(1)
+typedef struct {
+  EFI_ACPI_6_3_MULTIPLE_APIC_DESCRIPTION_TABLE_HEADER    Header;
+  EFI_ACPI_6_3_GIC_STRUCTURE                             Gicc[WSC_CPU_COUNT];
+  EFI_ACPI_6_3_GIC_DISTRIBUTOR_STRUCTURE                 Gicd;
+  EFI_ACPI_6_3_GICR_STRUCTURE                            Gicr;
+} WSC_MADT;
+#pragma pack()
+
+#define GICC(Index, Mpidr, Efficiency) {                                    \
+    EFI_ACPI_6_3_GIC, sizeof (EFI_ACPI_6_3_GIC_STRUCTURE), 0,               \
+    Index,                    /* CPUInterfaceNumber */                      \
+    Index,                    /* AcpiProcessorUid */                        \
+    EFI_ACPI_6_3_GIC_ENABLED, /* Flags (PMU por nivel) */                   \
+    0,                        /* ParkingProtocolVersion (no se usa) */      \
+    144 + (Index),            /* PerformanceInterruptGsiv */                \
+    0,                        /* ParkedAddress */                           \
+    0,                        /* PhysicalBaseAddress (GICv3: sistema regs) */ \
+    0, 0,                     /* GICV, GICH */                              \
+    25,                       /* VGICMaintenanceInterrupt */                \
+    0,                        /* GICRBaseAddress (va en la estructura GICR) */ \
+    Mpidr,                                                                  \
+    Efficiency,               /* 0 = A55 (ahorro), 1 = A75 (rendimiento) */ \
+    0, 0                                                                    \
+  }
+
+WSC_MADT  Madt = {
+  {
+    WSC_ACPI_HEADER (
+      EFI_ACPI_6_3_MULTIPLE_APIC_DESCRIPTION_TABLE_SIGNATURE,
+      WSC_MADT,
+      EFI_ACPI_6_3_MULTIPLE_APIC_DESCRIPTION_TABLE_REVISION
+      ),
+    0,      // LocalApicAddress
+    0       // Flags
+  },
+  {
+    GICC (0, WSC_MPIDR (0), 0),
+    GICC (1, WSC_MPIDR (1), 0),
+    GICC (2, WSC_MPIDR (2), 0),
+    GICC (3, WSC_MPIDR (3), 0),
+    GICC (4, WSC_MPIDR (4), 0),
+    GICC (5, WSC_MPIDR (5), 0),
+    GICC (6, WSC_MPIDR (6), 1),
+    GICC (7, WSC_MPIDR (7), 1),
+  },
+  {
+    EFI_ACPI_6_3_GICD, sizeof (EFI_ACPI_6_3_GIC_DISTRIBUTOR_STRUCTURE), 0,
+    0,                  // GicId
+    WSC_GICD_BASE,
+    0,                  // SystemVectorBase
+    EFI_ACPI_6_3_GIC_V3,
+    { 0, 0, 0 }
+  },
+  {
+    EFI_ACPI_6_3_GICR, sizeof (EFI_ACPI_6_3_GICR_STRUCTURE), 0,
+    WSC_GICR_BASE,
+    WSC_GICR_STRIDE * WSC_CPU_COUNT
+  }
+};
+
+VOID  *CONST ReferenceAcpiTable = &Madt;

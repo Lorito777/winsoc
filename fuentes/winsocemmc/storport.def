@@ -1,0 +1,4 @@
+LIBRARY storport.sys
+EXPORTS
+StorPortInitialize
+StorPortNotification

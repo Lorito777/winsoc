@@ -1,0 +1,22 @@
+LIBRARY kernel32.dll
+EXPORTS
+CloseHandle
+CreateFileW
+CreateMutexW
+ExitProcess
+GetLastError
+GetModuleHandleW
+MulDiv
+MultiByteToWideChar
+ReadFile
+Sleep
+WideCharToMultiByte
+WriteFile
+lstrcatW
+lstrcmpA
+lstrcmpW
+lstrcpyW
+lstrcpynA
+lstrcpynW
+lstrlenA
+LocalFree

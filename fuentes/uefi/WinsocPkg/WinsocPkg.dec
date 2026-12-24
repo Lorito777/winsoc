@@ -1,0 +1,20 @@
+## @file
+#  Proyecto WINSOC - UEFI para Samsung Galaxy Tab A8 (SM-X200, Unisoc T618)
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+[Defines]
+  DEC_SPECIFICATION              = 0x0001001A
+  PACKAGE_NAME                   = WinsocPkg
+  PACKAGE_GUID                   = 7e1c3a52-4f0b-4d8e-9a61-1f2b6c7d8e90
+  PACKAGE_VERSION                = 0.1
+
+[Includes]
+  Include
+
+[Guids]
+  gWinsocPkgTokenSpaceGuid = { 0x7e1c3a53, 0x4f0b, 0x4d8e, { 0x9a, 0x61, 0x1f, 0x2b, 0x6c, 0x7d, 0x8e, 0x91 } }
+  gWinsocGopDeviceGuid     = { 0x7e1c3a54, 0x4f0b, 0x4d8e, { 0x9a, 0x61, 0x1f, 0x2b, 0x6c, 0x7d, 0x8e, 0x92 } }
+
+[PcdsFixedAtBuild]
+  ## TRUE cuando se compila para probar en QEMU en vez de la tablet
+  gWinsocPkgTokenSpaceGuid.PcdWinsocQemu|FALSE|BOOLEAN|0x00000001

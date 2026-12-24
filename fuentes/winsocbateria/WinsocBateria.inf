@@ -1,0 +1,50 @@
+;
+; WINSOC - WinsocBateria: bateria de la Galaxy Tab A8 (SM-X200), medidor FGU del PMIC SC2730
+;
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = Battery
+ClassGuid   = {72631e54-78a4-11d0-bcf7-00aa00b7b32a}
+Provider    = %ProviderName%
+CatalogFile = WinsocBateria.cat
+DriverVer   = 12/02/2026,1.0.0.0
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+WinsocBateria.sys = 1
+
+[Manufacturer]
+%ProviderName% = Winsoc, NTARM64
+
+[Winsoc.NTARM64]
+%DeviceDesc% = WinsocBateria_Inst, ACPI\WSOC0007
+
+[WinsocBateria_Inst.NT]
+CopyFiles = @WinsocBateria.sys
+
+[WinsocBateria_Inst.NT.Services]
+AddService = WinsocBateria, 0x00000002, WinsocBateria_Service
+
+[WinsocBateria_Service]
+DisplayName   = %DeviceDesc%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %13%\WinsocBateria.sys
+
+[WinsocBateria_Inst.NT.Wdf]
+KmdfService = WinsocBateria, WinsocBateria_WdfSect
+
+[WinsocBateria_WdfSect]
+KmdfLibraryVersion = 1.15
+
+[Strings]
+ProviderName = "WINSOC"
+DiskName     = "WINSOC Drivers"
+DeviceDesc   = "WINSOC bateria (PMIC SC2730)"

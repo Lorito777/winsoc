@@ -1,0 +1,138 @@
+#!/bin/sh
+# =====================================================================
+#  WINSOC TALLER v3 (recovery, sin microSD)  -  instalador de Windows para la Galaxy Tab A8 SM-X200
+#  1. Revisa la tablet (modelo, RAM, eMMC, tactil) y lo muestra en pantalla.
+#  2. Copia de la PROPIA tablet los archivos de chips que necesitan los drivers (WiFi, audio) a un disco "WINSOC-DATOS".
+#  3. Si todo esta bien, presta la particion userdata (buscada POR NOMBRE) al PC como disco USB.
+#  Nunca escribe en la eMMC (solo lee particiones); el que escribe en userdata es el PC.
+#  No toca frecuencias, voltajes ni reguladores.
+# =====================================================================
+DEBUG=0                                   # 1 = consola USB (COM) para pruebas; 0 en la version publica
+VER="WINSOC TALLER v3"
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+mount -t proc proc /proc; mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || mdev -s
+mkdir -p /dev/pts /tmp /mnt && mount -t devpts devpts /dev/pts
+mkdir -p /sys/kernel/config && mount -t configfs none /sys/kernel/config 2>/dev/null
+R=/tmp/informe.txt; : > $R
+say() { echo "$*" >> $R; echo "[taller] $*" > /dev/kmsg 2>/dev/null; }
+pantalla() { /bin/pantalla "$@" 2>/dev/null; }   # dibuja directo en la memoria de video del bootloader (v2)
+cval() { for t in $(cat /proc/cmdline); do case "$t" in "$1"=*) echo "${t#*=}"; return;; esac; done; }
+part() {  # particion de la eMMC por su NOMBRE (nunca por numero)
+    for u in /sys/block/mmcblk0/mmcblk0p*/uevent; do
+        [ "$(grep '^PARTNAME=' $u | cut -d= -f2)" = "$1" ] && { echo /dev/$(grep '^DEVNAME=' $u | cut -d= -f2); return 0; }
+    done; return 1; }
+apagar() { pantalla "" "" "$VER" "" "$1" "" "La tablet se apaga en 20 segundos."; sync; sleep 20; poweroff -f; while true; do sleep 60; done; }
+
+pantalla "" "" "*$VER" "" "Revisando la tablet..."
+say "$VER - $(date)"; say "kernel: $(cat /proc/version)"
+for i in $(seq 1 20); do [ -b /dev/mmcblk0 ] && break; sleep 1; done
+
+# ---------- 1. revisar la tablet ----------
+# cmdline sin datos personales (serie, identificadores)
+CMD=""; for t in $(cat /proc/cmdline); do case "$t" in *serialno*|*.un=*|*em.did*|*snapQB*|*vbmeta.digest*|*sn.param*) ;; *) CMD="$CMD $t";; esac; done
+say "cmdline:$CMD"
+MODELO=$(cval androidboot.em.model); DDR=$(cval androidboot.ddrsize); BL=$(cval androidboot.bootloader); LCD=$(cval lcd_name)
+say "modelo: $MODELO  RAM (bootloader): $DDR  firmware: $BL  panel: $LCD"
+MOD=""; for t in $CMD; do case "$t" in *model*=*|*product*=*|*device*=*|*bootloader*=*) MOD="$MOD $t";; esac; done
+DT=$(tr '\0' ' ' < /proc/device-tree/model 2>/dev/null); DTC=$(tr '\0' ' ' < /proc/device-tree/compatible 2>/dev/null)
+say "modelo (cmdline):$MOD"; say "modelo (DT): $DT | $DTC"
+TODO="$MOD $DT $DTC"
+ES_X200=0; [ "$MODELO" = SM-X200 ] && ES_X200=1
+RAMK=$(grep MemTotal /proc/meminfo | tr -s ' ' | cut -d' ' -f2); RAMG=$(( ${DDR%M} / 1024 )) 2>/dev/null; [ -n "$RAMG" ] || RAMG=0
+say "RAM: $RAMK kB (~$RAMG GB)"
+UD=$(part userdata); UDS=0; [ -n "$UD" ] && UDS=$(( $(cat /sys/class/block/$(basename $UD)/size) / 2097152 ))
+say "userdata: ${UD:-NO ENCONTRADA} ${UDS} GB"
+TAC="desconocido"; case "$LCD" in *hx83102e*) TAC="Himax HX83102E";; esac
+say "tactil: $TAC"
+ESTADO=OK; MOTIVO=""
+[ $ES_X200 = 1 ] || { ESTADO=NO; MOTIVO="no reconozco esta tablet como una SM-X200 (WiFi)"; }
+[ -n "$UD" ] || { ESTADO=NO; MOTIVO="no encontre la particion userdata"; }
+[ $ESTADO = OK ] && [ $UDS -lt 25 ] && { ESTADO=NO; MOTIVO="la particion de datos tiene $UDS GB (minimo 25)"; }
+[ $ESTADO = OK ] && [ "$RAMG" != 4 ] && { ESTADO=NO; MOTIVO="tiene $RAMG GB de RAM: esa version aun no esta probada"; }
+AVISO=""; [ "$TAC" = desconocido ] && AVISO="pantalla/tactil no reconocido ($LCD): puede que el tactil no responda"
+[ "$BL" = X200XXS6DYG6 ] || AVISO="$AVISO firmware $BL no probado (se probo X200XXS6DYG6)"
+say "revision: $ESTADO $MOTIVO $AVISO"
+
+# ---------- 2. archivos de chips de ESTA tablet -> disco WINSOC-DATOS ----------
+D=/tmp/datos; mkdir -p $D
+P=$(part wcnmodem) && dd if=$P of=$D/wcnmodem.bin bs=947632 count=1 2>/dev/null && say "wcnmodem.bin: copiado de $P"
+P=$(part l_agdsp) && dd if=$P of=$D/agdsp.img bs=1M 2>/dev/null && say "agdsp.img: copiado de $P ($(stat -c %s $D/agdsp.img) bytes)"
+SU=$(part super) && LP=$(/bin/lpfind $SU vendor 2>>$R) && {
+    set -- $LP; say "vendor en super: desplazamiento $1, $2 bytes"
+    losetup -r -o $1 /dev/loop7 $SU 2>>$R; mkdir -p /mnt/vendor
+    if mount -t ext4 -o ro,noload /dev/loop7 /mnt/vendor 2>>$R || mount -o ro /dev/loop7 /mnt/vendor 2>>$R; then
+        V=/mnt/vendor
+        # hay dos juegos con valores distintos: WiFi = el de etc/wcn, Bluetooth = el de etc (los probados en la SM-X200)
+        toma() { for f in "$@"; do [ -s "$f" ] && { cp "$f" $D/ && say "$(basename $f): copiado de vendor ${f#$V}"; return 0; }; done; say "FALTA $(basename $1) en vendor"; return 1; }
+        for n in wifi_board_config.ini wifi_board_config_aa.ini; do toma $V/etc/wcn/$n $V/etc/$n; done
+        for n in bt_configure_pskey.ini bt_configure_rf.ini; do toma $V/etc/$n $V/etc/wcn/$n; done
+        # firmware del tactil: el que corresponde al panel de esta tablet (lo carga el UEFI v11 al prender)
+        PAN=${LCD#lcd_}; PAN=${PAN%%_mipi*}
+        [ -s "$V/firmware/${PAN}_firmware.bin" ] && cp "$V/firmware/${PAN}_firmware.bin" $D/himax.bin && say "himax.bin: copiado de vendor/firmware/${PAN}_firmware.bin"
+        find $V/firmware -iname "aw882xx*acf*.bin" 2>/dev/null | while read f; do cp "$f" $D/ && say "$(basename $f): copiado de vendor"; done
+        [ $DEBUG = 1 ] && { echo "== vendor: ini" >> $R; find $V -iname "*.ini" 2>/dev/null | head -60 >> $R; }
+        umount /mnt/vendor
+    else say "vendor: no se pudo montar"; fi
+    losetup -d /dev/loop7 2>/dev/null; }
+if [ $DEBUG = 1 ]; then for n in socko odmko; do P=$(part $n) || continue; mkdir -p /mnt/$n; echo "== $n: $(dd if=$P bs=1 skip=1080 count=2 2>/dev/null | hexdump -e '2/1 "%02x"') (53ef = ext4)" >> $R
+    mount -o ro $P /mnt/$n 2>>$R && { find /mnt/$n | head -80 >> $R; umount /mnt/$n; }; done; dmesg | tail -40 >> $R; fi
+for f in wcnmodem.bin agdsp.img wifi_board_config.ini wifi_board_config_aa.ini bt_configure_pskey.ini bt_configure_rf.ini himax.bin; do
+    [ -s $D/$f ] || { say "FALTA: $f"; ESTADO=NO; MOTIVO="falta $f. Flashea el Android original y repite."; }; done
+ls $D/aw882xx*acf*.bin >/dev/null 2>&1 || { say "FALTA: ACF de los amplificadores"; ESTADO=NO; MOTIVO="falta aw882xx acf. Flashea el Android original y repite."; }
+say "ESTADO: $ESTADO $MOTIVO $AVISO"
+cp $R $D/informe.txt
+DI=/tmp/datos.img; dd if=/dev/zero of=$DI bs=1M count=16 2>/dev/null
+mkdosfs -n WINSOCDATOS $DI >/dev/null 2>&1; mkdir -p /mnt/di
+mount -t vfat -o loop $DI /mnt/di && { cp $D/* /mnt/di/; sync; umount /mnt/di; }
+
+# ---------- 3. USB: disco de datos siempre; userdata solo si todo esta bien ----------
+U=/sys/devices/platform/soc/soc:aon/5fff0000.usb
+echo 1 > /sys/class/usb_notify/usb_notify/usb_data_enabled 2>/dev/null
+echo 1 > /sys/class/usb_notify/usb_control/usb_data_enabled 2>/dev/null
+echo OFF > /sys/class/usb_notify/usb_notify/disable 2>/dev/null
+echo OFF > /sys/devices/virtual/usb_notify/usb_notify/disable 2>/dev/null
+echo on > $U/power/control 2>/dev/null; echo disable > $U/musb_hostenable 2>/dev/null; echo peripheral > $U/musb-hdrc.0.auto/mode 2>/dev/null
+G=/sys/kernel/config/usb_gadget/w
+mkdir -p $G/strings/0x409 $G/configs/c.1/strings/0x409
+echo 0x1d6b > $G/idVendor; echo 0x0106 > $G/idProduct; echo 0x0200 > $G/bcdUSB
+echo WINSOC > $G/strings/0x409/manufacturer; echo "Tab A8 WINSOC taller" > $G/strings/0x409/product; echo winsoc0001 > $G/strings/0x409/serialnumber
+echo taller > $G/configs/c.1/strings/0x409/configuration
+F=$G/functions/mass_storage.w; mkdir -p $F
+if [ $ESTADO = OK ]; then
+    echo 0 > $F/lun.0/cdrom; echo 0 > $F/lun.0/ro; echo 0 > $F/lun.0/removable
+    echo "WINSOC  eMMC-userdata   0001" > $F/lun.0/inquiry_string 2>/dev/null
+    echo $UD > $F/lun.0/file
+    mkdir -p $F/lun.1; echo 1 > $F/lun.1/removable; echo 1 > $F/lun.1/ro
+    echo "WINSOC  DATOS           0001" > $F/lun.1/inquiry_string 2>/dev/null; echo $DI > $F/lun.1/file
+else
+    echo 1 > $F/lun.0/removable; echo 1 > $F/lun.0/ro
+    echo "WINSOC  DATOS           0001" > $F/lun.0/inquiry_string 2>/dev/null; echo $DI > $F/lun.0/file
+fi
+ln -sfn $F $G/configs/c.1/f1
+if [ $DEBUG = 1 ]; then mkdir -p $G/functions/acm.GS0 && ln -sfn $G/functions/acm.GS0 $G/configs/c.1/f2
+    ( for i in $(seq 1 20); do [ -e /dev/ttyGS0 ] && break; sleep 1; done; while true; do getty -n -l /bin/sh -L 115200 ttyGS0 vt100; sleep 1; done ) & fi
+UDCN=$(ls /sys/class/udc 2>/dev/null | head -1); [ -z "$UDCN" ] && UDCN=musb-hdrc.0.auto
+echo "$UDCN" > $G/UDC 2>/dev/null || say "fallo UDC $UDCN"
+
+L1="${MODELO:-modelo desconocido} | RAM $RAMG GB | Datos $UDS GB | $TAC"
+if [ $ESTADO != OK ]; then
+    pantalla "" "" "$VER" "" "$L1" "" "!NO SE PUEDE INSTALAR EN ESTA TABLET:" "!$MOTIVO" "" "Nada fue modificado. Puedes volver a Android con Odin." "" "(Si conectas el PC, el disco WINSOC-DATOS tiene el informe)"
+    while true; do sleep 60; done
+fi
+visto=0; fuera=0
+antes=""
+while true; do
+    st=$(cat /sys/class/udc/$UDCN/state 2>/dev/null)
+    if [ "$st" = configured ]; then visto=1; fuera=0
+        [ "$antes" != si ] && antes=si && pantalla "" "" "$VER" "" "$L1" "${AVISO:+*AVISO: $AVISO}" "" "+CONECTADA AL PC" "" "Corre el instalador de WINSOC en el PC." "NO desconectes el cable hasta que el PC diga LISTO."
+    else fuera=$((fuera + 1))
+        [ $visto = 0 ] && [ "$antes" != no ] && antes=no && pantalla "" "" "$VER" "" "$L1" "${AVISO:+*AVISO: $AVISO}" "" "*CONECTA LA TABLET AL PC CON EL CABLE USB" "" "(cable de datos, directo al PC, sin hub)"
+    fi
+    [ $visto = 1 ] && [ $fuera -ge 3 ] && break
+    sleep 1
+done
+pantalla "" "" "$VER" "" "Cable desconectado: guardando y apagando..."
+echo "" > $G/UDC 2>/dev/null; sync; blockdev --flushbufs $UD 2>/dev/null; sync; sleep 2
+poweroff -f
+while true; do sleep 60; done

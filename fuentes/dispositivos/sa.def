@@ -1,0 +1,10 @@
+LIBRARY setupapi.dll
+EXPORTS
+SetupDiGetClassDevsA
+SetupDiEnumDeviceInfo
+SetupDiGetDeviceRegistryPropertyA
+SetupDiSetDeviceRegistryPropertyA
+SetupDiCreateDeviceInfoList
+SetupDiCreateDeviceInfoA
+SetupDiCallClassInstaller
+SetupDiDestroyDeviceInfoList

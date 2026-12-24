@@ -1,0 +1,44 @@
+/** @file
+  WINSOC - FADT: plataforma "hardware reducido", CPUs encendidas por PSCI (SMC)
+  SPDX-License-Identifier: BSD-2-Clause-Patent
+**/
+#include "Winsoc.h"
+
+EFI_ACPI_6_3_FIXED_ACPI_DESCRIPTION_TABLE  Fadt = {
+  WSC_ACPI_HEADER (
+    EFI_ACPI_6_3_FIXED_ACPI_DESCRIPTION_TABLE_SIGNATURE,
+    EFI_ACPI_6_3_FIXED_ACPI_DESCRIPTION_TABLE,
+    EFI_ACPI_6_3_FIXED_ACPI_DESCRIPTION_TABLE_REVISION
+    ),
+  0,                                        // FirmwareCtrl
+  0,                                        // Dsdt (lo llena UEFI)
+  0,                                        // Reserved0
+  EFI_ACPI_6_3_PM_PROFILE_TABLET,           // PreferredPmProfile
+  0, 0, 0, 0, 0, 0,                         // SciInt .. PstateCnt
+  0, 0, 0, 0, 0, 0, 0, 0,                   // Pm1a..Gpe1Blk
+  0, 0, 0, 0, 0, 0, 0, 0,                   // longitudes, Gpe1Base, CstCnt
+  0, 0, 0, 0, 0, 0, 0, 0, 0,                // PLvl2Lat .. Century
+  0,                                        // IaPcBootArch
+  0,                                        // Reserved1
+  EFI_ACPI_6_3_HW_REDUCED_ACPI | EFI_ACPI_6_3_LOW_POWER_S0_IDLE_CAPABLE,
+  { 0, 0, 0, 0, 0 },                        // ResetReg (se reinicia por UEFI ResetSystem)
+  0,                                        // ResetValue
+  EFI_ACPI_6_3_ARM_PSCI_COMPLIANT,          // ArmBootArch: PSCI por SMC (el SMC lo
+                                            // atrapa el mini-hipervisor EL2 de WINSOC)
+  EFI_ACPI_6_3_FIXED_ACPI_DESCRIPTION_TABLE_MINOR_REVISION,
+  0,                                        // XFirmwareCtrl
+  0,                                        // XDsdt (lo llena UEFI)
+  { 0, 0, 0, 0, 0 },
+  { 0, 0, 0, 0, 0 },
+  { 0, 0, 0, 0, 0 },
+  { 0, 0, 0, 0, 0 },
+  { 0, 0, 0, 0, 0 },
+  { 0, 0, 0, 0, 0 },
+  { 0, 0, 0, 0, 0 },
+  { 0, 0, 0, 0, 0 },
+  { 0, 0, 0, 0, 0 },                        // SleepControlReg
+  { 0, 0, 0, 0, 0 },                        // SleepStatusReg
+  0                                         // HypervisorVendorIdentity
+};
+
+VOID  *CONST ReferenceAcpiTable = &Fadt;

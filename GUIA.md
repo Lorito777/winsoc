@@ -1,0 +1,130 @@
+# Guía de instalación
+
+*[In English](GUIDE.md)*
+
+Tiempo: unas 2 horas, casi todo esperando. Lee la guía completa una vez antes de empezar.
+
+## Antes de empezar
+
+**Necesitas:**
+- Una **SM-X200 de 4 GB**. Míralo en Ajustes > Acerca de la tablet y Cuidado del dispositivo > Memoria.
+- Un PC con Windows 10 u 11 y unos **25 GB libres**.
+- Un **cable USB de datos**, conectado directo al PC, sin hub.
+- La batería en **50 % o más**.
+
+**Descarga:**
+1. El **zip de WINSOC**. Descomprímelo completo, por ejemplo en `C:\WINSOC`.
+2. El **firmware oficial de la SM-X200**, versión `X200XXS6DYG6`. Guárdalo: también sirve para volver a Android.
+3. **Odin** y los **drivers USB de Samsung**.
+4. La **ISO de Windows 11 para ARM64**, desde la página de Microsoft. Ojo: la normal (x64) no sirve.
+
+**Haz copia de todo** lo que tengas en la tablet. Se va a borrar.
+
+---
+
+## Paso 1. Desbloquear el bootloader
+
+> Borra la tablet y quema Knox para siempre.
+
+1. Ajustes > Acerca de la tablet > Información de software: toca **7 veces** "Número de compilación".
+2. Ajustes > Opciones de desarrollador: activa **Desbloqueo de OEM**. Si no aparece, conéctala a internet y revisa otra vez después de unos días.
+3. Apaga la tablet. Mantén **Vol+ y Vol-** a la vez y conecta el cable al PC.
+4. En la pantalla de aviso, **mantén Vol+** hasta que pregunte, y confirma el desbloqueo.
+5. Cuando arranque Android, vuelve a Opciones de desarrollador y confirma que **Desbloqueo de OEM** sigue activado.
+
+Desde ahora verás un aviso al prender. Es normal.
+
+**Nunca vuelvas a bloquear el bootloader mientras tengas WINSOC.** La tablet puede quedar inservible.
+
+## Paso 2. Dejar el firmware probado
+
+Si Ajustes > Información de software ya dice `X200XXS6DYG6`, pasa al paso 3.
+
+Si dice otra versión, ponle el firmware oficial con Odin: **BL**, **AP** y **CSC**, cada uno en su casilla. Samsung no deja bajar a versiones de seguridad más viejas, así que si Odin lo rechaza, no insistas: tu versión todavía no está probada.
+
+## Paso 3. Armar el archivo de WINSOC
+
+1. Abre la carpeta `1_odin`.
+2. Abre otra ventana (**Win + E**) en la carpeta donde descomprimiste el firmware y ponlas lado a lado.
+3. Arrastra el archivo grande (unos 9 GB) que empieza por **`AP_X200`** y suéltalo **encima de `ARMAR_ARCHIVO_ODIN.bat`**, no en la parte vacía. No hay que escribir nada. Si Windows empieza a copiar el archivo, cancela y repite.
+4. Debe decir **"Version conocida"** y **"LISTO"**. Aparece `WINSOC_AP.tar`.
+
+Si dice "NO SE PUDO", lee el motivo que sale ahí mismo. No sigas sin ese archivo.
+
+## Paso 4. Flashear
+
+1. Apaga la tablet. **Vol+ y Vol-**, conecta el cable y luego **Vol+** para continuar: modo descarga.
+2. Abre Odin y pon `WINSOC_AP.tar` en **AP** (no el `AP_X200...` de 9 GB). **BL, CP, CSC y USERDATA quedan vacías.**
+3. En Options, **Re-Partition debe estar SIN marcar**.
+4. **Start** y espera el **PASS** verde.
+
+La tablet se reinicia y llega sola al **Taller WINSOC**. Debe decir **CONECTADA AL PC** en verde.
+
+> Si la tablet **ya tenía WINSOC**, abre el Windows que había. Apágala, déjala conectada al PC y mantén **Vol+ y Power** hasta que salga el taller.
+
+| Si ves... | Haz esto |
+|---|---|
+| "Conecta la tablet al PC" | Cambia de puerto o de cable. Debe ser de datos |
+| "No se puede instalar en esta tablet" | Lee el motivo. No se tocó nada: puedes volver a Android |
+| "Falta..." algún archivo | Pon el firmware oficial completo (paso 2) y repite |
+
+## Paso 5. Instalar Windows
+
+1. En la carpeta `2_instalador`, clic derecho en **`INSTALAR_WINSOC.bat`** > **Ejecutar como administrador**.
+2. Escoge la ISO de Windows ARM64.
+3. Revisa que muestre **"WINSOC eMMC-userdata"** y escribe **SI**.
+4. Espera a que diga **LISTO**. Puede tardar entre 10 y 40 minutos. **No desconectes el cable.**
+
+Si Windows te ofrece **formatear un disco**, dile que **no** y cierra esa ventana.
+
+Si algo falla a la mitad, vuelve a correr el mismo archivo. Empieza de cero sin problema. Funciona desde Windows 10, pero si se queja en el paso de los drivers, usa un PC con Windows 11.
+
+## Paso 6. Primer arranque
+
+1. Desconecta el cable. La tablet se apaga sola. Préndela con Power.
+2. Espera. **Esta parte va lenta** porque la GPU todavía está apagada. "Un momento..." puede durar 20 minutos. Todo el paso 6 tomó unos 25 minutos en nuestra prueba.
+3. Escoge idioma, teclado y tu nombre. Si pide red, toca **"No tengo internet"**.
+4. Ya en el escritorio, **no toques nada** por un par de minutos. Sale un aviso y se reinicia sola.
+5. Al volver ya va fluida, con WiFi, Bluetooth y sonido.
+
+## Paso 7. Revisar
+
+1. Abre **"WINSOC - chequeo"** en el escritorio y espera un minuto. Todo debe salir en verde.
+2. Abre **"WiFi - mis redes"** y conéctate. Solo aparecen redes de **2,4 GHz**. La hora se corrige sola después de unos minutos.
+3. Si la hora queda corrida, cambia la zona en Configuración > Hora e idioma.
+
+### Recomendado: YouTube fluido
+
+YouTube a veces manda los videos en **AV1**, que este chip no sabe decodificar. Instala en Edge la extensión **enhanced-h264ify** y deja marcado **solo "Block AV1"**. Desmarca lo demás.
+
+---
+
+## Uso diario
+
+- **Cargar apagada:** conéctala y verás el porcentaje. Power corto lo muestra otra vez; Power por 2 segundos prende Windows.
+- **Batería caliente:** a los 50 °C deja de cargar y vuelve sola por debajo de 47. No es un daño.
+- **microSD:** métela y sácala **con la tablet apagada**. Con Windows prendido puede no aparecer. Por ahora es de solo lectura: puedes abrir y copiar lo que tiene, pero no guardar en ella.
+- **Actualizaciones de Windows:** te preguntan antes de descargar. Después de una actualización grande, el primer arranque puede ir lento; reinicia una vez.
+- **La clave del WiFi** queda cifrada en la tablet. Copiar el archivo a otro equipo no sirve, pero un programa que ya corra dentro sí podría leerla.
+
+## Problemas comunes
+
+| Qué pasa | Qué hacer |
+|---|---|
+| "Un momento..." y se reinicia una y otra vez | Entra al taller y corre `ARREGLAR_PRIMER_ARRANQUE.bat` |
+| No hay WiFi, Bluetooth o sonido | Entra al taller y corre `COMPLETAR_INSTALACION.bat` |
+| El táctil no responde | Lo mismo: `COMPLETAR_INSTALACION.bat` |
+| La microSD no aparece | Apaga la tablet, métela y vuelve a prender |
+| No carga | Mira la temperatura en el chequeo. Si está normal, prueba otro cable |
+| No prende | Mantén Power y Vol- por 20 segundos. Si sigue igual, déjala cargando un rato |
+
+**Entrar al taller a mano:** con la tablet apagada y conectada al PC, mantén **Vol+ y Power** hasta que aparezca.
+
+Si pides ayuda, manda una foto del chequeo. **No publiques** `wifid_log.txt`: ahí salen los nombres de las redes de tus vecinos.
+
+## Volver a Android
+
+1. Entra a modo descarga.
+2. En Odin pon el firmware oficial completo: **BL**, **AP** y **CSC** (el que dice `CSC`, no `HOME_CSC`).
+3. **Start**. Borra Windows y deja la tablet como de fábrica.
+4. Cuando Android arranque bien, y solo entonces, puedes bloquear el bootloader si quieres. Knox no vuelve.

@@ -1,0 +1,28 @@
+/** @file
+  WINSOC - GTDT: temporizador generico ARM (PPIs 13/14/11/10 del device tree)
+  SPDX-License-Identifier: BSD-2-Clause-Patent
+**/
+#include "Winsoc.h"
+
+// Nivel, activo en alto (IRQ_TYPE_LEVEL_HIGH en Linux)
+#define TIMER_FLAGS  0
+
+EFI_ACPI_6_3_GENERIC_TIMER_DESCRIPTION_TABLE  Gtdt = {
+  WSC_ACPI_HEADER (
+    EFI_ACPI_6_3_GENERIC_TIMER_DESCRIPTION_TABLE_SIGNATURE,
+    EFI_ACPI_6_3_GENERIC_TIMER_DESCRIPTION_TABLE,
+    EFI_ACPI_6_3_GENERIC_TIMER_DESCRIPTION_TABLE_REVISION
+    ),
+  0xFFFFFFFFFFFFFFFF,       // CntControlBase: no hay bloque en memoria
+  0,                        // Reserved
+  29, TIMER_FLAGS,          // EL1 seguro
+  30, TIMER_FLAGS,          // EL1 no seguro
+  27, TIMER_FLAGS,          // Virtual
+  26, TIMER_FLAGS,          // EL2 (hipervisor)
+  0xFFFFFFFFFFFFFFFF,       // CntReadBase
+  0,                        // PlatformTimerCount
+  0,                        // PlatformTimerOffset
+  0, 0                      // EL2 virtual (no lo usamos)
+};
+
+VOID  *CONST ReferenceAcpiTable = &Gtdt;

@@ -1,0 +1,16 @@
+LIBRARY gdi32.dll
+EXPORTS
+CreateBitmap
+CreateCompatibleBitmap
+CreateCompatibleDC
+CreateFontW
+CreatePen
+CreateSolidBrush
+DeleteDC
+DeleteObject
+GetDeviceCaps
+GetStockObject
+LineTo
+MoveToEx
+SelectObject
+SetBkMode

@@ -1,0 +1,64 @@
+;
+; WINSOC - WinsocNet: adaptador de red "WINSOC WiFi" (Galaxy Tab A8 SM-X200, chip Marlin3 UMW2652)
+; Lo alimenta wifid.exe (servicio del WiFi).
+;
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = Net
+ClassGuid   = {4d36e972-e325-11ce-bfc1-08002be10318}
+Provider    = %ProviderName%
+CatalogFile = WinsocNet.cat
+DriverVer   = 12/21/2026,1.1.0.0
+PnpLockdown = 1
+
+[ControlFlags]
+ExcludeFromSelect = *
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+WinsocNet.sys = 1
+
+[Manufacturer]
+%ProviderName% = Winsoc, NTARM64
+
+[Winsoc.NTARM64]
+%DeviceDesc% = WinsocNet_Inst, root\WinsocWifi
+
+[WinsocNet_Inst.NT]
+Characteristics     = 0x1
+*IfType             = 6
+*MediaType          = 0
+*PhysicalMediaType  = 14
+*IfConnectorPresent = 0
+*ConnectionType     = 1
+*DirectionType      = 0
+*AccessType         = 2
+*HardwareLoopback   = 0
+AddReg    = WinsocNet_Reg
+CopyFiles = @WinsocNet.sys
+
+[WinsocNet_Reg]
+HKR, Ndi,            Service,    0, "WinsocNet"
+HKR, Ndi\Interfaces, UpperRange, 0, "ndis5"
+HKR, Ndi\Interfaces, LowerRange, 0, "ethernet"
+
+[WinsocNet_Inst.NT.Services]
+AddService = WinsocNet, 2, WinsocNet_Service
+
+[WinsocNet_Service]
+DisplayName    = %DeviceDesc%
+ServiceType    = 1
+StartType      = 3
+ErrorControl   = 1
+ServiceBinary  = %13%\WinsocNet.sys
+LoadOrderGroup = NDIS
+
+[Strings]
+ProviderName = "WINSOC"
+DiskName     = "WINSOC Drivers"
+DeviceDesc   = "WINSOC WiFi"

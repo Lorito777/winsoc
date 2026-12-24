@@ -1,0 +1,284 @@
+diff -ruN '--exclude=out' '--exclude=out_puro' k/drivers/gpu/drm/sprd/sprd_dpu.c ku/drivers/gpu/drm/sprd/sprd_dpu.c
+--- k/drivers/gpu/drm/sprd/sprd_dpu.c	2024-10-27 21:04:17.000000000 -0500
++++ ku/drivers/gpu/drm/sprd/sprd_dpu.c	2026-11-27 20:06:12.366384620 -0500
+@@ -239,8 +239,16 @@
+ 	struct sprd_dpu_layer *layer = &dpu->layers[p->index];
+ 	int i;
+ 
+-	if (plane->state->crtc->state->active_changed) {
+-		DRM_DEBUG("resume or suspend, no need to update plane\n");
++	/*
++	 * GTA8: do not skip the plane update on a CRTC active change.
++	 *
++	 * The vendor code returns here, but a compositor's first commit after
++	 * a mode-set usually flips active together with the plane state.  The
++	 * layer then never reaches the DPU and the panel stays black.  Only
++	 * the disabled-plane case really has nothing to program.
++	 */
++	if (!state->crtc || !fb) {
++		DRM_DEBUG("plane has no CRTC/framebuffer, nothing to update\n");
+ 		return;
+ 	}
+ 
+diff -ruN '--exclude=out' '--exclude=out_puro' k/drivers/gpu/drm/sprd/sprd_dpu1.c ku/drivers/gpu/drm/sprd/sprd_dpu1.c
+--- k/drivers/gpu/drm/sprd/sprd_dpu1.c	2024-10-27 21:04:17.000000000 -0500
++++ ku/drivers/gpu/drm/sprd/sprd_dpu1.c	2026-11-27 20:06:12.366961508 -0500
+@@ -181,8 +181,16 @@
+ 	struct sprd_dpu_layer *layer = &dpu->layers[p->index];
+ 	int i;
+ 
+-	if (plane->state->crtc->state->active_changed) {
+-		DRM_DEBUG("resume or suspend, no need to update plane\n");
++	/*
++	 * GTA8: do not skip the plane update on a CRTC active change.
++	 *
++	 * The vendor code returns here, but a compositor's first commit after
++	 * a mode-set usually flips active together with the plane state.  The
++	 * layer then never reaches the DPU and the panel stays black.  Only
++	 * the disabled-plane case really has nothing to program.
++	 */
++	if (!state->crtc || !fb) {
++		DRM_DEBUG("plane has no CRTC/framebuffer, nothing to update\n");
+ 		return;
+ 	}
+ 
+diff -ruN '--exclude=out' '--exclude=out_puro' k/drivers/input/touchscreen/Tab_A8/hxchipset/himax_ic_HX83102.c ku/drivers/input/touchscreen/Tab_A8/hxchipset/himax_ic_HX83102.c
+--- k/drivers/input/touchscreen/Tab_A8/hxchipset/himax_ic_HX83102.c	2024-10-27 21:04:18.000000000 -0500
++++ ku/drivers/input/touchscreen/Tab_A8/hxchipset/himax_ic_HX83102.c	2026-11-28 09:53:19.992438655 -0500
+@@ -142,6 +142,17 @@
+ #if defined(HX_RST_PIN_FUNC)
+ static void hx83102_pin_reset(void)
+ {
++	/*
++	 * GTA8: the touch reset line is shared with the panel on this board.
++	 * Toggling it after probe resets the panel while DSI keeps streaming,
++	 * which shows up as a black screen.  Probe still performs the initial
++	 * reset; runtime resets are intentionally skipped.
++	 */
++	if (g_hx_chip_inited && ic_boot_done) { /* Tigrillo: permitir el reset durante la carga del firmware */
++		I("%s: post-probe reset skipped (shared panel reset line)\n",
++			__func__);
++		return;
++	}
+ 	himax_rst_gpio_set(private_ts->rst_gpio, 0);
+ 	usleep_range(RST_LOW_PERIOD_S, RST_LOW_PERIOD_E);
+ 	himax_rst_gpio_set(private_ts->rst_gpio, 1);
+diff -ruN '--exclude=out' '--exclude=out_puro' k/drivers/input/touchscreen/Tab_A8/hxchipset/himax_ic_incell_core.c ku/drivers/input/touchscreen/Tab_A8/hxchipset/himax_ic_incell_core.c
+--- k/drivers/input/touchscreen/Tab_A8/hxchipset/himax_ic_incell_core.c	2024-10-27 21:04:18.000000000 -0500
++++ ku/drivers/input/touchscreen/Tab_A8/hxchipset/himax_ic_incell_core.c	2026-11-28 09:53:20.017035490 -0500
+@@ -2323,6 +2323,17 @@
+ #if defined(HX_RST_PIN_FUNC)
+ static void himax_mcu_pin_reset(void)
+ {
++	/*
++	 * GTA8: the touch reset line is shared with the panel on this board.
++	 * Toggling it after probe resets the panel while DSI keeps streaming,
++	 * which shows up as a black screen.  Probe still performs the initial
++	 * reset; runtime resets are intentionally skipped.
++	 */
++	if (g_hx_chip_inited && ic_boot_done) { /* Tigrillo: permitir el reset durante la carga del firmware */
++		I("%s: post-probe reset skipped (shared panel reset line)\n",
++			__func__);
++		return;
++	}
+ 	I("%s: Now reset the Touch chip.\n", __func__);
+ 	himax_rst_gpio_set(private_ts->rst_gpio, 0);
+ 	usleep_range(RST_LOW_PERIOD_S, RST_LOW_PERIOD_E);
+diff -ruN '--exclude=out' '--exclude=out_puro' k/drivers/watchdog/Makefile ku/drivers/watchdog/Makefile
+--- k/drivers/watchdog/Makefile	2024-10-27 21:04:21.000000000 -0500
++++ ku/drivers/watchdog/Makefile	2026-11-27 20:29:15.652475165 -0500
+@@ -228,3 +228,4 @@
+ obj-$(CONFIG_ZIIRAVE_WATCHDOG) += ziirave_wdt.o
+ obj-$(CONFIG_SOFT_WATCHDOG) += softdog.o
+ obj-$(CONFIG_MENF21BMC_WATCHDOG) += menf21bmc_wdt.o
++CFLAGS_sprd_pmic_wdt.o += -Wno-declaration-after-statement -Wno-unreachable-code -Wno-unused-variable -Wno-unused-function
+diff -ruN '--exclude=out' '--exclude=out_puro' k/drivers/watchdog/sprd_pmic_wdt.c ku/drivers/watchdog/sprd_pmic_wdt.c
+--- k/drivers/watchdog/sprd_pmic_wdt.c	2024-10-27 21:04:21.000000000 -0500
++++ ku/drivers/watchdog/sprd_pmic_wdt.c	2026-11-27 20:06:12.338201008 -0500
+@@ -1,3 +1,5 @@
++#include <linux/delay.h>
++#include <linux/workqueue.h>
+ /*
+  * Spreadtrum pmic watchdog driver
+  * Copyright (C) 2020 Spreadtrum - http://www.spreadtrum.com
+@@ -87,9 +89,54 @@
+ 	struct kthread_worker wdt_kworker;
+ 	struct kthread_work wdt_kwork;
+ 	struct task_struct *wdt_thread;
+-
++	struct delayed_work feed_work;
+ };
+ 
++static void sprd_pmic_wdt_hw_feed(struct sprd_pmic_wdt *wdt)
++{
++	u64 ticks = (u64)60 * SPRD_PMIC_WDT_CNT_STEP;
++	int i;
++	unsigned int val = 0;
++
++	if (!wdt || !wdt->regmap)
++		return;
++
++	/* Unlock PMIC watchdog register access */
++	regmap_write(wdt->regmap, wdt->base + SPRD_PMIC_WDT_LOCK, SPRD_PMIC_WDT_UNLOCK_KEY);
++
++	/* Clear interrupt and reset status bits */
++	regmap_write(wdt->regmap, wdt->base + SPRD_PMIC_WDT_INT_CLR,
++		     SPRD_PMIC_WDT_INT_CLEAR_BIT | SPRD_PMIC_WDT_RST_CLEAR_BIT);
++
++	/* Clear reset enable bit so the watchdog cannot reset the SoC */
++	regmap_update_bits(wdt->regmap, wdt->base + SPRD_PMIC_WDT_CTRL,
++			   SPRD_PMIC_WDT_INT_EN_BIT | SPRD_PMIC_WDT_CNT_EN_BIT | SPRD_PMIC_WDT_RST_EN_BIT, 0);
++
++	/* Wait for load busy bit to clear */
++	for (i = 0; i < 100; i++) {
++		regmap_read(wdt->regmap, wdt->base + SPRD_PMIC_WDT_INT_RAW, &val);
++		if (!(val & SPRD_PMIC_WDT_LD_BUSY_BIT))
++			break;
++		udelay(100);
++	}
++
++	/* Reload watchdog counter to 60s timeout */
++	regmap_write(wdt->regmap, wdt->base + SPRD_PMIC_WDT_LOAD_HIGH, (u32)(ticks >> 16) & 0xffff);
++	regmap_write(wdt->regmap, wdt->base + SPRD_PMIC_WDT_LOAD_LOW, (u32)ticks & 0xffff);
++
++	/* Relock registers */
++	regmap_write(wdt->regmap, wdt->base + SPRD_PMIC_WDT_LOCK, ~SPRD_PMIC_WDT_UNLOCK_KEY & 0xffff);
++}
++
++static void sprd_pmic_wdt_delayed_feed(struct work_struct *work)
++{
++	struct sprd_pmic_wdt *pmic_wdt = container_of(to_delayed_work(work),
++						      struct sprd_pmic_wdt,
++						      feed_work);
++	sprd_pmic_wdt_hw_feed(pmic_wdt);
++	schedule_delayed_work(&pmic_wdt->feed_work, 15 * HZ);
++}
++
+ static int sprd_pmic_wdt_enable(struct sprd_pmic_wdt *wdt, bool en)
+ {
+ 	int nwrite;
+@@ -143,6 +190,7 @@
+ 
+ static bool sprd_pimc_wdt_en(void)
+ {
++	return false;
+ 	struct device_node *cmdline_node;
+ 	const char *cmd_line, *wdten_name_p;
+ 	char wdten_value[SPRD_PMIC_WDTEN_MAGIC_LEN_MAX] = "NULL";
+@@ -226,12 +274,19 @@
+ 	pmic_wdt->dev = &pdev->dev;
+ 	platform_set_drvdata(pdev, pmic_wdt);
+ 
++	/* Neutralize SC2730 PMIC watchdog immediately and start 15s keepalive */
++	sprd_pmic_wdt_hw_feed(pmic_wdt);
++	INIT_DELAYED_WORK(&pmic_wdt->feed_work, sprd_pmic_wdt_delayed_feed);
++	schedule_delayed_work(&pmic_wdt->feed_work, 15 * HZ);
++	dev_info(&pdev->dev, "sprd_pmic_wdt: hardware watchdog neutralized & 15s feeder running\n");
++
+ 	return ret;
+ }
+ 
+ static int sprd_pmic_wdt_remove(struct platform_device *pdev)
+ {
+ 	struct sprd_pmic_wdt *pmic_wdt = dev_get_drvdata(&pdev->dev);
++	cancel_delayed_work_sync(&pmic_wdt->feed_work);
+ 
+ 	kthread_flush_worker(&pmic_wdt->wdt_kworker);
+ 	kthread_stop(pmic_wdt->wdt_thread);
+diff -ruN '--exclude=out' '--exclude=out_puro' k/kernel/module.c ku/kernel/module.c
+--- k/kernel/module.c	2024-10-27 21:04:22.000000000 -0500
++++ ku/kernel/module.c	2026-11-27 20:19:12.515140350 -0500
+@@ -1300,7 +1300,7 @@
+ 
+ #ifdef CONFIG_MODVERSIONS
+ 
+-static u32 resolve_rel_crc(const s32 *crc)
++static u32 __maybe_unused resolve_rel_crc(const s32 *crc)
+ {
+ 	return *(u32 *)((void *)crc + *crc);
+ }
+@@ -1310,48 +1310,7 @@
+ 			 struct module *mod,
+ 			 const s32 *crc)
+ {
+-	Elf_Shdr *sechdrs = info->sechdrs;
+-	unsigned int versindex = info->index.vers;
+-	unsigned int i, num_versions;
+-	struct modversion_info *versions;
+-
+-	/* Exporting module didn't supply crcs?  OK, we're already tainted. */
+-	if (!crc)
+-		return 1;
+-
+-	/* No versions at all?  modprobe --force does this. */
+-	if (versindex == 0)
+-		return try_to_force_load(mod, symname) == 0;
+-
+-	versions = (void *) sechdrs[versindex].sh_addr;
+-	num_versions = sechdrs[versindex].sh_size
+-		/ sizeof(struct modversion_info);
+-
+-	for (i = 0; i < num_versions; i++) {
+-		u32 crcval;
+-
+-		if (strcmp(versions[i].name, symname) != 0)
+-			continue;
+-
+-		if (IS_ENABLED(CONFIG_MODULE_REL_CRCS))
+-			crcval = resolve_rel_crc(crc);
+-		else
+-			crcval = *crc;
+-		if (versions[i].crc == crcval)
+-			return 1;
+-		pr_debug("Found checksum %X vs module %lX\n",
+-			 crcval, versions[i].crc);
+-		goto bad_version;
+-	}
+-
+-	/* Broken toolchain. Warn once, then let it go.. */
+-	pr_warn_once("%s: no symbol version for %s\n", info->name, symname);
+-	return 1;
+-
+-bad_version:
+-	pr_warn("%s: disagrees about version of symbol %s\n",
+-	       info->name, symname);
+-	return 0;
++	return 1; /* Tigrillo: aceptar modulos vendor de socko aunque cambien las huellas */
+ }
+ 
+ static inline int check_modstruct_version(const struct load_info *info,
+@@ -1378,19 +1337,15 @@
+ static inline int same_magic(const char *amagic, const char *bmagic,
+ 			     bool has_crcs)
+ {
+-	if (has_crcs) {
+-		amagic += strcspn(amagic, " ");
+-		bmagic += strcspn(bmagic, " ");
+-	}
+-	return strcmp(amagic, bmagic) == 0;
++	return 1; /* Tigrillo */
+ }
+ #else
+-static inline int check_version(const struct load_info *info,
+-				const char *symname,
+-				struct module *mod,
+-				const s32 *crc)
++static int check_version(const struct load_info *info,
++			 const char *symname,
++			 struct module *mod,
++			 const s32 *crc)
+ {
+-	return 1;
++	return 1; /* Tigrillo: aceptar modulos vendor de socko aunque cambien las huellas */
+ }
+ 
+ static inline int check_modstruct_version(const struct load_info *info,
+@@ -1402,7 +1357,7 @@
+ static inline int same_magic(const char *amagic, const char *bmagic,
+ 			     bool has_crcs)
+ {
+-	return strcmp(amagic, bmagic) == 0;
++	return 1; /* Tigrillo */
+ }
+ #endif /* CONFIG_MODVERSIONS */
+ 

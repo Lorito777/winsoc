@@ -1,0 +1,56 @@
+;
+; WINSOC - WinsocKeys: botones de la Galaxy Tab A8 (SM-X200) como teclado
+;
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = System
+ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider    = %ProviderName%
+CatalogFile = WinsocKeys.cat
+DriverVer   =
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+WinsocKeys.sys = 1
+
+[Manufacturer]
+%ProviderName% = Winsoc, NTARM64
+
+[Winsoc.NTARM64]
+%DeviceDesc% = WinsocKeys_Inst, ACPI\WSOC0001
+
+[WinsocKeys_Inst.NT]
+CopyFiles = @WinsocKeys.sys
+
+[WinsocKeys_Inst.NT.HW]
+AddReg = WinsocKeys_Filter
+
+[WinsocKeys_Filter]
+HKR,,"LowerFilters",0x00010000,"vhf"
+
+[WinsocKeys_Inst.NT.Services]
+AddService = WinsocKeys, 0x00000002, WinsocKeys_Service
+
+[WinsocKeys_Service]
+DisplayName   = %DeviceDesc%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %13%\WinsocKeys.sys
+
+[WinsocKeys_Inst.NT.Wdf]
+KmdfService = WinsocKeys, WinsocKeys_WdfSect
+
+[WinsocKeys_WdfSect]
+KmdfLibraryVersion = $KMDFVERSION$
+
+[Strings]
+ProviderName = "WINSOC"
+DiskName     = "WINSOC Drivers"
+DeviceDesc   = "WINSOC botones (volumen y power como teclado)"

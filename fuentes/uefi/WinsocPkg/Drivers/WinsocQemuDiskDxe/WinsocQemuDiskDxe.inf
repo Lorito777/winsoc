@@ -1,0 +1,28 @@
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = WinsocQemuDiskDxe
+  FILE_GUID                      = 5a0d1c2e-3b4f-4a6d-8e7f-90a1b2c3d4ea
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = WinsocQemuDiskEntry
+
+[Sources]
+  WinsocQemuDiskDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+
+[LibraryClasses]
+  DebugLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[Protocols]
+  gEfiRamDiskProtocolGuid
+
+[Guids]
+  gEfiVirtualDiskGuid
+
+[Depex]
+  gEfiRamDiskProtocolGuid
