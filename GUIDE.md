@@ -15,10 +15,10 @@ The programs speak Spanish. The exact text you will see is in **bold**, with its
 - The battery at **50 % or more**.
 
 **Download:**
-1. The **WINSOC zip**. Extract all of it.
-2. The **official SM-X200 firmware**, version `X200XXS6DYG6`. Keep it: you also need it to go back to Android.
-3. **Odin** and the **Samsung USB drivers**.
-4. The **Windows 11 ISO for ARM64**, from Microsoft's website. The normal one (x64) will not work.
+1. The **[WINSOC zip](https://github.com/Lorito777/winsoc/releases/latest)**. Extract all of it.
+2. The **official SM-X200 firmware**, version `X200XXS6DYG6`. **[Bifrost](https://github.com/zacharee/Bifrost)** downloads it straight from Samsung's servers: enter model `SM-X200` and your region code (CSC), and check that the version is the right one. Extract the zip you get. Keep it: you also need it to go back to Android. Some antivirus programs flag Bifrost because of its name; its author says it is a false positive.
+3. The **[Samsung USB drivers](https://developer.samsung.com/galaxy/others/android-usb-driver-for-windows)**, from Samsung, and **[Odin](https://xdaforums.com/t/patched-odin-3-13-1.3762572/)**, from XDA. Samsung never released Odin to the public, so there is no official page: avoid random sites.
+4. The **[Windows 11 ISO for ARM64](https://www.microsoft.com/software-download/windows11arm64)**, from Microsoft. The normal one (x64) will not work.
 
 **Back up everything** on the tablet. It will be erased.
 
@@ -97,7 +97,7 @@ If something fails halfway, run the same file again. It starts over with no prob
 
 ### Recommended: smooth YouTube
 
-YouTube sometimes sends video in **AV1**, which this chip cannot decode. Install the **enhanced-h264ify** extension in Edge and leave **only "Block AV1"** checked. Uncheck the rest.
+YouTube sometimes sends video in **AV1**, which this chip cannot decode. Install the **[enhanced-h264ify](https://chromewebstore.google.com/detail/enhanced-h264ify/omkfmpieigblcllmkgbflkikinpkodlk)** extension in Edge and leave **only "Block AV1"** checked. Uncheck the rest.
 
 ---
 

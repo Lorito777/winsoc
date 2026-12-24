@@ -13,10 +13,10 @@ Tiempo: unas 2 horas, casi todo esperando. Lee la guía completa una vez antes d
 - La batería en **50 % o más**.
 
 **Descarga:**
-1. El **zip de WINSOC**. Descomprímelo completo, por ejemplo en `C:\WINSOC`.
-2. El **firmware oficial de la SM-X200**, versión `X200XXS6DYG6`. Guárdalo: también sirve para volver a Android.
-3. **Odin** y los **drivers USB de Samsung**.
-4. La **ISO de Windows 11 para ARM64**, desde la página de Microsoft. Ojo: la normal (x64) no sirve.
+1. El **[zip de WINSOC](https://github.com/Lorito777/winsoc/releases/latest)**. Descomprímelo completo, por ejemplo en `C:\WINSOC`.
+2. El **firmware oficial de la SM-X200**, versión `X200XXS6DYG6`. **[Bifrost](https://github.com/zacharee/Bifrost)** lo baja directo de los servidores de Samsung: pon el modelo `SM-X200` y el código de tu región (CSC), y revisa que la versión sea esa. Descomprime el zip que te da. Guárdalo: también sirve para volver a Android. Algunos antivirus marcan Bifrost por su nombre; su autor dice que es una falsa alarma.
+3. Los **[drivers USB de Samsung](https://developer.samsung.com/galaxy/others/android-usb-driver-for-windows)**, de Samsung, y **[Odin](https://xdaforums.com/t/patched-odin-3-13-1.3762572/)**, de XDA. Samsung nunca publicó Odin, así que no hay página oficial: evita sitios raros.
+4. La **[ISO de Windows 11 para ARM64](https://www.microsoft.com/software-download/windows11arm64)**, de Microsoft. Ojo: la normal (x64) no sirve.
 
 **Haz copia de todo** lo que tengas en la tablet. Se va a borrar.
 
@@ -95,7 +95,7 @@ Si algo falla a la mitad, vuelve a correr el mismo archivo. Empieza de cero sin 
 
 ### Recomendado: YouTube fluido
 
-YouTube a veces manda los videos en **AV1**, que este chip no sabe decodificar. Instala en Edge la extensión **enhanced-h264ify** y deja marcado **solo "Block AV1"**. Desmarca lo demás.
+YouTube a veces manda los videos en **AV1**, que este chip no sabe decodificar. Instala en Edge la extensión **[enhanced-h264ify](https://chromewebstore.google.com/detail/enhanced-h264ify/omkfmpieigblcllmkgbflkikinpkodlk)** y deja marcado **solo "Block AV1"**. Desmarca lo demás.
 
 ---
 
