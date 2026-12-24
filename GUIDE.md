@@ -16,7 +16,7 @@ The programs speak Spanish. The exact text you will see is in **bold**, with its
 
 **Download:**
 1. The **[WINSOC zip](https://github.com/Lorito777/winsoc/releases/latest)**. Extract all of it.
-2. The **official SM-X200 firmware**, version `X200XXS6DYG6`. **[Bifrost](https://github.com/zacharee/Bifrost)** downloads it straight from Samsung's servers: enter model `SM-X200` and your region code (CSC), and check that the version is the right one. Extract the zip you get. Keep it: you also need it to go back to Android. Some antivirus programs flag Bifrost because of its name; its author says it is a false positive.
+2. The **official SM-X200 firmware**, from **[SamFW](https://samfw.com/firmware/SM-X200)**: pick your region and download version `X200XXS6DYG6`. We tested the Colombian one (**[COO](https://samfw.com/firmware/SM-X200/COO)**), but you don't need that region: what matters is the version. The Chinese one (`X200ZCS...`) is different and has not been tested. Extract the zip. Keep it: you also need it to go back to Android. If SamFW is down, [Bifrost](https://github.com/zacharee/Bifrost) downloads it from Samsung's servers.
 3. The **[Samsung USB drivers](https://developer.samsung.com/galaxy/others/android-usb-driver-for-windows)**, from Samsung, and **[Odin](https://xdaforums.com/t/patched-odin-3-13-1.3762572/)**, from XDA. Samsung never released Odin to the public, so there is no official page: avoid random sites.
 4. The **[Windows 11 ISO for ARM64](https://www.microsoft.com/software-download/windows11arm64)**, from Microsoft. The normal one (x64) will not work.
 
