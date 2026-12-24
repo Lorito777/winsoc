@@ -15,7 +15,7 @@ Tiempo: unas 2 horas, casi todo esperando. Lee la guía completa una vez antes d
 **Descarga:**
 1. El **[zip de WINSOC](https://github.com/Lorito777/winsoc/releases/latest)**. Descomprímelo completo, por ejemplo en `C:\WINSOC`.
 2. El **firmware oficial de la SM-X200**, desde **[SamFW](https://samfw.com/firmware/SM-X200)**: escoge tu región y baja la versión `X200XXS6DYG6`. Nosotros probamos el de Colombia (**[COO](https://samfw.com/firmware/SM-X200/COO)**), pero no tiene que ser esa región: lo que importa es la versión. El de China (`X200ZCS...`) es distinto y no está probado. Descomprime el zip. Guárdalo: también sirve para volver a Android. Si SamFW está caído, [Bifrost](https://github.com/zacharee/Bifrost) lo baja de los servidores de Samsung.
-3. Los **[drivers USB de Samsung](https://developer.samsung.com/galaxy/others/android-usb-driver-for-windows)**, de Samsung, y **[Odin](https://xdaforums.com/t/patched-odin-3-13-1.3762572/)**, de XDA. Samsung nunca publicó Odin, así que no hay página oficial: evita sitios raros.
+3. Los **[drivers USB de Samsung](https://developer.samsung.com/galaxy/others/android-usb-driver-for-windows)**, de Samsung, y **Odin** para Windows. No hace falta una versión especial ni modificada. Samsung nunca publicó Odin, así que no hay página oficial: bájalo de un sitio en el que confíes.
 4. La **[ISO de Windows 11 para ARM64](https://www.microsoft.com/software-download/windows11arm64)**, de Microsoft. Ojo: la normal (x64) no sirve.
 
 **Haz copia de todo** lo que tengas en la tablet. Se va a borrar.
