@@ -35,18 +35,18 @@ Tested firmware: **X200XXS6DYG6** (Android 14).
 
 | | |
 |---|---|
-| Display, brightness and 10-point touch | ✅ |
-| Mali-G52 GPU: desktop and Direct3D 10.1 | ✅ |
-| 2.4 GHz WiFi (WPA2) and Bluetooth | ✅ |
-| Speakers | ✅ |
-| Battery, charging and temperature cutoff | ✅ |
-| Charging while off, with percentage | ✅ |
-| microSD | ✅ read-only; insert it with the tablet off |
-| Hardware H.264 and VP9 video up to 1080p | ✅ in Edge |
-| AV1 and 4K video | ⚠️ decoded by the CPU, may be slow |
-| Microphone, headphones, cameras, sensors | ❌ |
-| USB port in Windows: OTG, flash drives, USB keyboards and mice | ❌ charging only |
-| Sleep and hibernation | ❌ |
+| Display, brightness and 10-point touch | Yes |
+| Mali-G52 GPU: desktop and Direct3D 10.1 | Yes |
+| 2.4 GHz WiFi (WPA2) and Bluetooth | Yes |
+| Speakers | Yes |
+| Battery, charging and temperature cutoff | Yes |
+| Charging while off, with percentage | Yes |
+| microSD | Yes, read-only; insert it with the tablet off |
+| Hardware H.264 and VP9 video up to 1080p | Yes, in Edge |
+| AV1 and 4K video | Partial, decoded by the CPU, may be slow |
+| Microphone, headphones, cameras, sensors | No |
+| USB port in Windows: OTG, flash drives, USB keyboards and mice | No, charging only |
+| Sleep and hibernation | No |
 
 The CPU runs at the speed the bootloader leaves it at, between 1.2 and 1.5 GHz. That is on purpose: **this project does not touch regulators, voltages or CPU clocks.**
 

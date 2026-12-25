@@ -32,18 +32,18 @@ Firmware probado: **X200XXS6DYG6** (Android 14).
 
 | | |
 |---|---|
-| Pantalla, brillo y táctil de 10 dedos | ✅ |
-| GPU Mali-G52: escritorio y Direct3D 10.1 | ✅ |
-| WiFi 2,4 GHz (WPA2) y Bluetooth | ✅ |
-| Parlantes | ✅ |
-| Batería, carga y pausa por temperatura | ✅ |
-| Carga con la tablet apagada, con porcentaje | ✅ |
-| microSD | ✅ solo lectura; se mete con la tablet apagada |
-| Video por hardware H.264 y VP9 hasta 1080p | ✅ en Edge |
-| Video AV1 y 4K | ⚠️ lo hace la CPU, puede ir lento |
-| Micrófono, audífonos, cámaras, sensores | ❌ |
-| Puerto USB en Windows: OTG, memorias, teclados y mouse USB | ❌ solo carga |
-| Suspender e hibernar | ❌ |
+| Pantalla, brillo y táctil de 10 dedos | Sí |
+| GPU Mali-G52: escritorio y Direct3D 10.1 | Sí |
+| WiFi 2,4 GHz (WPA2) y Bluetooth | Sí |
+| Parlantes | Sí |
+| Batería, carga y pausa por temperatura | Sí |
+| Carga con la tablet apagada, con porcentaje | Sí |
+| microSD | Sí, solo lectura; se mete con la tablet apagada |
+| Video por hardware H.264 y VP9 hasta 1080p | Sí, en Edge |
+| Video AV1 y 4K | A medias, lo hace la CPU, puede ir lento |
+| Micrófono, audífonos, cámaras, sensores | No |
+| Puerto USB en Windows: OTG, memorias, teclados y mouse USB | No, solo carga |
+| Suspender e hibernar | No |
 
 La CPU trabaja a la velocidad que deja el bootloader, entre 1,2 y 1,5 GHz. Es a propósito: **este proyecto no toca reguladores, voltajes ni frecuencias del procesador.**
 
