@@ -35,6 +35,7 @@ static volatile UCHAR *g_Spi, *g_ApbEb, *g_ApClk, *g_Gpio;
 #define TC_UDELAY(us)   KeStallExecutionProcessor(us)
 #pragma warning(disable: 4505 4100 4244 4389 4018)
 #include "WinsocTouchCore.h"
+#define FT_AHORA()  ((unsigned)(KeQueryInterruptTime() / 10000))
 #include "WinsocTouchFts.h"
 #define LCDNAME_PHYS    0x9E9FF000ULL  // pagina donde el UEFI deja el nombre del panel (en +0xF00)
 
@@ -188,6 +189,7 @@ static BOOLEAN g_Fts;      // panel con tactil Focaltech ("Handsum fix")
 static volatile UCHAR *g_Eic;             // EIC async, banco 0: la linea INT del tactil es el bit 0
 static volatile LONG g_Cable = -1;        // 1 = con cargador (lo avisa Windows)
 static LONG g_CablePuesto = -1;
+static ULONG g_FilaMax;                   // reportes esperando a que Windows los lea (si crece, Windows va atrasado)
 static ULONG g_CableFallas, g_Sensible, g_SensibleOk, g_AvisoNivel;
 #define EIC_PHYS     0x32020000ULL
 #define EIC_ASYNC    0xA0
@@ -308,7 +310,7 @@ VOID WtTimer(WDFTIMER Timer)
     for (i = 0; i < NFING; i++) if (mask & (1u << i)) c->Miss[i] = 0;
     for (i = 0; i < NFING && n < NFING; i++) {
         if ((c->PrevMask & (1u << i)) && !(mask & (1u << i))) {
-            if (c->Miss[i] < MISS_MAX) {
+            if (!g_Fts && c->Miss[i] < MISS_MAX) {      // el Focaltech si avisa bien cuando se suelta
                 c->Miss[i]++;
                 mask |= 1u << i;                 // sigue apoyado
                 r.F[n].Tip = 1;
@@ -372,6 +374,7 @@ VOID WtTimer(WDFTIMER Timer)
 
     r.Count = (UCHAR)n;
     HmSubmit(&c->Hid, &r, sizeof(r));
+    if (c->Hid.Head - c->Hid.Tail > g_FilaMax) g_FilaMax = c->Hid.Head - c->Hid.Tail;
     c->Reports++;
     Square(c, 4, (c->Reports & 8) ? 0x00FFD000 : 0x00404040);
     c->PrevMask = mask;
@@ -388,7 +391,30 @@ VOID WtInforme(WDFWORKITEM Item)
     HmDiag(&c->Hid, L"AvisosPorNivel", g_AvisoNivel);
     HmDiag(&c->Hid, L"Leidas", mFt.leidas);     HmDiag(&c->Hid, L"Malas", mFt.malas);
     HmDiag(&c->Hid, L"Perdio", mFt.perdio);     HmDiag(&c->Hid, L"Toques", mFt.toques);
-    HmDiag(&c->Hid, L"SinAviso", mFt.sinaviso); HmDiag(&c->Hid, L"Siempre", mFt.siempre);
+HmDiag(&c->Hid, L"Raras", mFt.raras);
+    HmDiag(&c->Hid, L"Pegados", mFt.pegados);   HmDiag(&c->Hid, L"Siempre", mFt.siempre);
+    HmDiag(&c->Hid, L"Revive", mFt.revive);     HmDiag(&c->Hid, L"Milisegundos", FT_AHORA());
+    HmDiag(&c->Hid, L"FilaMax", g_FilaMax);
+    {   // los ultimos toques, uno por linea
+        ULONG i, k, m, d; WCHAR n[4] = L"T00", t[128];
+        for (i = 0; i < FT_TRAZAS; i++) {
+            FT_TRAZA z = mFt.tz[i];
+            ULONG v[7]; v[0] = z.dura; v[1] = z.avisos; v[2] = z.fin; v[3] = z.dedos; v[4] = z.mueve; v[5] = z.ids; v[6] = z.ini;
+            if (!z.fin) continue;
+            m = 0;
+            for (k = 0; k < 7; k++) {
+                ULONG div = 1; d = v[k];
+                t[m++] = L"dafnmit"[k];                       // duracion ms, avisos, fin, dedos, movimiento, ids, inicio ms
+                while (d / div >= 10) div *= 10;
+                for (; div; div /= 10) t[m++] = (WCHAR)(L'0' + d / div % 10);
+                t[m++] = L' ';
+            }
+            for (k = 0; k < 8; k++) { t[m++] = L"0123456789ABCDEF"[z.b[k] >> 4]; t[m++] = L"0123456789ABCDEF"[z.b[k] & 15]; }
+            t[m] = 0;
+            n[1] = (WCHAR)(L'0' + i / 10); n[2] = (WCHAR)(L'0' + i % 10);
+            RtlWriteRegistryValue(RTL_REGISTRY_SERVICES, c->Hid.DiagKey, n, REG_SZ, t, (m + 1) * sizeof(WCHAR));
+        }
+    }
     HmDiag(&c->Hid, L"PresionMin", mFt.presMin); HmDiag(&c->Hid, L"PresionMax", mFt.presMax);
     HmDiag(&c->Hid, L"AreaMax", mFt.areaMax);
     HmDiag(&c->Hid, L"Cable", (ULONG)g_Cable);  HmDiag(&c->Hid, L"CablePuesto", (ULONG)g_CablePuesto);
@@ -501,7 +527,7 @@ hid:
     st = HmInit(dev, &c->Hid, g_Desc, sizeof(g_Desc), 0x5753, 0x0002, WtGetFeature);
     if (!NT_SUCCESS(st)) return st;
     c->Hid.DiagKey = L"WinsocTouch\\Diag";                 // v1.8: pistas en el registro
-    HmDiag(&c->Hid, L"Version", 0x250);
+    HmDiag(&c->Hid, L"Version", 0x260);
     HmDiag(&c->Hid, L"Focaltech", g_Fts);
     HmDiag(&c->Hid, L"SpiOk", c->SpiOk);
     if (g_Fts) {

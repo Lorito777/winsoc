@@ -128,53 +128,103 @@ TC_FN int FtPuntos (const unsigned char *b, HX_POINTS *p)       // b[0] = regist
 
 #ifndef FT_CARGA
 // ------------------------------------------------- lectura por turnos (Windows) -----
-// Samsung solo lee cuando el chip baja la linea INT (EIC async 0). Preguntarle sin parar puede estorbarle.
-// En cada turno del reloj: si aviso, se lee; si no, vale lo ultimo leido. Redes de seguridad: una lectura cada
-// FT_TURNOS sin avisos, y si aparecen dedos sin aviso 3 veces seguidas, se vuelve a preguntar siempre (como la v2.4).
-#define FT_TURNOS  7
+// Samsung solo lee cuando el chip baja la linea INT (EIC async 0). El chip avisa en cada cuadro mientras hay un dedo;
+// al soltarlo se calla, y lo que queda en el registro 0x01 puede ser el ULTIMO dedo (visto en la tablet de Handsum:
+// dedos sin aviso, y Windows creia que se dejaba presionado). Por eso, v2.6:
+//   - solo cuenta lo que se lee con aviso;
+//   - si hay un dedo y el chip se calla FT_SILENCIO turnos, el dedo ya no esta;
+//   - si la linea no avisa NUNCA y aun asi se ven dedos, se pregunta siempre (como la v2.4).
+#define FT_TURNOS    7
+#define FT_SILENCIO  6
 #ifndef FT_EVENTOS
 #define FT_EVENTOS(b)  FtLee (0x01, (b), FT_EVENT_SZ)
 #endif
+#ifndef FT_AHORA
+#define FT_AHORA()     0u              // milisegundos, para la traza
+#endif
+#define FT_TRAZAS    16
+typedef struct { unsigned ini, dura, avisos, fin, dedos, mueve, ids; unsigned char b[8]; } FT_TRAZA;   // fin: 1 = lo dijo el chip, 2 = se callo, 3 = no contesta, 4 = lecturas identicas
 typedef struct {
-  unsigned turnos, avisos, leidas, malas, perdio, toques, sinaviso, siempre, callado, seguidas, iguales;
-  unsigned presMin, presMax, areaMax;
+  unsigned turnos, avisos, leidas, malas, perdio, raras, toques, pegados, siempre, callado, silencio, seguidas, iguales;
+  unsigned presMin, presMax, areaMax, revive, finUlt, x0, y0, t0;
   HX_POINTS ult;
+  FT_TRAZA tz[FT_TRAZAS], act;
 } FT_ESTADO;
 static FT_ESTADO mFt;
+
+TC_FN void FtPon (const HX_POINTS *q, const unsigned char *b, unsigned fin)      // nuevo estado de los dedos
+{
+  unsigned t = FT_AHORA (), i, d;
+  if (q->n && !mFt.ult.n) {                                                      // empieza un toque
+    mFt.toques++;
+    if (mFt.toques > 1 && t - mFt.finUlt < 60) mFt.revive++;                     // se solto y volvio enseguida: sospechoso
+    mFt.act.ini = t; mFt.act.avisos = mFt.act.fin = mFt.act.dedos = mFt.act.mueve = mFt.act.ids = 0;
+    mFt.x0 = q->x[0]; mFt.y0 = q->y[0];
+  }
+  if (q->n) {
+    mFt.act.avisos++;
+    if ((unsigned)q->n > mFt.act.dedos) mFt.act.dedos = q->n;
+    for (i = 0; i < (unsigned)q->n; i++) mFt.act.ids |= 1u << q->id[i];
+    d = (q->x[0] > mFt.x0 ? q->x[0] - mFt.x0 : mFt.x0 - q->x[0]) + (q->y[0] > mFt.y0 ? q->y[0] - mFt.y0 : mFt.y0 - q->y[0]);
+    if (d > mFt.act.mueve) mFt.act.mueve = d;
+  } else if (mFt.ult.n) {                                                        // termina: guardar la traza
+    mFt.act.dura = t - mFt.act.ini; mFt.act.fin = fin; mFt.finUlt = t;
+    for (i = 0; i < 8; i++) mFt.act.b[i] = b[i];
+    mFt.tz[(mFt.toques - 1) % FT_TRAZAS] = mFt.act;
+  }
+  mFt.ult = *q;
+}
 
 TC_FN void FtTurno (int aviso, HX_POINTS *p)
 {
   static unsigned char b[FT_EVENT_SZ], ant[FT_EVENT_SZ];
   HX_POINTS q;
   unsigned i, igual = 1;
+  int r;
 
+  q.n = 0;
   mFt.turnos++; mFt.callado++;
-  if (aviso) mFt.avisos++;
-  if (!aviso && !mFt.siempre && mFt.callado < FT_TURNOS) { *p = mFt.ult; return; }
+  if (aviso) { mFt.avisos++; mFt.silencio = 0; } else mFt.silencio++;
+  if (!aviso && !mFt.siempre) {
+    if (mFt.ult.n) {
+      if (mFt.silencio >= FT_SILENCIO) FtPon (&q, b, 2);        // se callo: el dedo ya no esta
+    } else if (mFt.callado >= FT_TURNOS) {                      // de vez en cuando se mira sin aviso, solo para contar
+      mFt.callado = 0;
+      if (FT_EVENTOS (b)) mFt.malas++;
+      else {
+        mFt.leidas++;
+        if (FtPuntos (b, &q) == -2) mFt.perdio++;
+        if (q.n) { mFt.pegados++; if (mFt.avisos == 0 && mFt.pegados >= 20) mFt.siempre = 1; }
+      }
+    }
+    *p = mFt.ult;
+    return;
+  }
   mFt.callado = 0;
   if (FT_EVENTOS (b)) {
     mFt.malas++;
-    if (++mFt.seguidas >= 10) mFt.ult.n = 0;                    // no contesta: soltar los dedos
+    if (++mFt.seguidas >= 10 && mFt.ult.n) FtPon (&q, b, 3);    // no contesta: soltar los dedos
     *p = mFt.ult;
     return;
   }
   mFt.leidas++; mFt.seguidas = 0;
-  if (FtPuntos (b, &q) == -2) mFt.perdio++;
+  r = FtPuntos (b, &q);
+  if (r == -2) mFt.perdio++;
+  if (r == 0 && (b[1] & 0x0F) == 0 && !((b[2] >> 6) & 1) && (b[4] >> 4) < HX_MAX_PT) {   // "dedo apoyado" pero cero dedos: cuadro raro,
+    mFt.raras++;                                                                          // Samsung lo ignora
+    *p = mFt.ult;
+    return;
+  }
   for (i = 0; i < FT_EVENT_SZ; i++) { if (b[i] != ant[i]) igual = 0; ant[i] = b[i]; }
   mFt.iguales = igual ? mFt.iguales + 1 : 0;
-  if (mFt.iguales >= 300) q.n = 0;                              // 300 lecturas identicas: no es un dedo
-  if (q.n && !mFt.ult.n) {
-    mFt.toques++;
-    if (aviso) mFt.sinaviso = 0;
-    else if (!mFt.siempre && ++mFt.sinaviso >= 3) mFt.siempre = 1;
-  }
-  if (q.n) {                                                    // para el informe: que tan fuerte ve el dedo
+  if (mFt.siempre && mFt.iguales >= 300) q.n = 0;               // preguntando siempre: 300 lecturas identicas no son un dedo
+  if (q.n) {
     if (!mFt.presMin || b[6] < mFt.presMin) mFt.presMin = b[6];
     if (b[6] > mFt.presMax) mFt.presMax = b[6];
     if ((unsigned)(b[7] >> 4) > mFt.areaMax) mFt.areaMax = b[7] >> 4;
   }
-  mFt.ult = q;
-  *p = q;
+  FtPon (&q, b, mFt.siempre && mFt.iguales >= 300 ? 4 : 1);
+  *p = mFt.ult;
 }
 
 TC_FN int FtPone (unsigned char reg, unsigned char v)           // escribir un registro y comprobarlo
