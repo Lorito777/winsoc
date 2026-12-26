@@ -1,0 +1,51 @@
+--- a/drivers/maliwddm/backlight.c
++++ b/drivers/maliwddm/backlight.c
+@@ -97,10 +97,37 @@
+     }
+     return FALSE;
+ }
++/* "Handsum fix": las SM-X200 con panel BOE (ft8201ab) usan 0x51 con UN byte (0..255, paquete corto 0x15), no con
++ * 12 bits. Con el paquete largo quedarian casi a oscuras. El UEFI deja el nombre del panel en 0x9E9FFF00. */
++static BOOLEAN g_T618PanelBoe;
++static void T618MiraPanel(void)
++{
++    static const char k[] = "ft8201";
++    PHYSICAL_ADDRESS pa;
++    volatile UCHAR *n;
++    ULONG i, j;
++
++    pa.QuadPart = 0x9E9FF000;
++    n = (volatile UCHAR *)MmMapIoSpaceEx(pa, 0x1000, PAGE_READWRITE | PAGE_NOCACHE);
++    if (n == NULL)
++        return;
++    for (i = 0xF00; i < 0xFC8 && n[i] && !g_T618PanelBoe; i++) {
++        for (j = 0; j < 6 && n[i + j] == (UCHAR)k[j]; j++) { }
++        if (j == 6)
++            g_T618PanelBoe = TRUE;
++    }
++    MmUnmapIoSpace((PVOID)n, 0x1000);
++}
+ static BOOLEAN T618DsiBrillo(MW_ADAPTER *A, ULONG Nivel)
+ {
+     if (Nivel > 0xFFF)
+         Nivel = 0xFFF;
++    if (g_T618PanelBoe) {
++        if (!T618DsiEspera(A, 1u << 3) || !T618DsiEspera(A, 1u << 5))
++            return FALSE;
++        BlWrite(A, T618_DSI_HDR, 0x15u | (0x51u << 8) | ((Nivel >> 4) << 16));
++        return TRUE;
++    }
+     if (!T618DsiEspera(A, 1u << 3))
+         return FALSE;
+     BlWrite(A, T618_DSI_PLD, 0x51u | (Nivel & 0xF00u) | ((Nivel & 0xFFu) << 16));   /* 51, alto, bajo */
+@@ -406,8 +433,9 @@
+     A->BlDuty = 0xFFFFFFFFu;                    /* desconocido: el primer nivel siempre se manda */
+     A->BlLevel = 80;                            /* Windows pone el suyo al arrancar */
+     A->BlTarget = 0;
++    T618MiraPanel();
+     A->BlVa = va;
+-    MwLog(A, L"BacklightT618Dsi", 1);
++    MwLog(A, L"BacklightT618Dsi", g_T618PanelBoe ? 2 : 1);
+     MwLog(A, L"Backlight", 1);
+     return;
+ #endif

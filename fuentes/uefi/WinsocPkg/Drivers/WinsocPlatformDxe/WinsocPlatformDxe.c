@@ -619,8 +619,11 @@ AcpiChecks (
 #define TC_GPIO         TC_GPIO_PHYS
 #define TC_FN           static __attribute__ ((unused))
 #include <WinsocTouchCore.h>
+#define FT_CARGA
+#include <WinsocTouchFts.h>
 
 #define WSC_LCDNAME_ADDR  0x9E9FFF00UL
+#define ES_FOCALTECH()    (!FixedPcdGetBool (PcdWinsocQemu) && FtEsPanel ((CONST volatile CHAR8 *)WSC_LCDNAME_ADDR))
 
 // Cuadrito en coordenadas del panel (vertical nativo, 1200 x 1920)
 STATIC
@@ -644,7 +647,8 @@ TouchDot (
 
 // ======================================================================
 // v11: archivos de la particion de sistema (FAT) que hizo el instalador dentro de "userdata".
-//   \\WINSOC\\himax.bin                      firmware del tactil de ESTA tablet (128 KB)
+//   \\WINSOC\\himax.bin                      firmware del tactil de ESTA tablet (Himax: 128 KB). En las de panel
+//                                            Focaltech lleva el suyo, con el mismo nombre de archivo
 //   \\EFI\\Microsoft\\Boot\\bootmgfw.efi       si no esta, no hay Windows: se entra al TALLER (recovery)
 // Este firmware NO lleva datos de Samsung adentro.
 // ======================================================================
@@ -679,6 +683,44 @@ STATIC UINT8 *LeeArchivo (CONST CHAR16 *Ruta, UINTN Max, UINTN *Len)    // Max =
   return Buf;
 }
 
+// "Handsum fix": tablets con panel BOE y tactil Focaltech FT8201AB
+STATIC VOID TouchFocaltech (BOOLEAN Interactive)
+{
+  CHAR8      Buf[80];
+  UINTN      FwLen = 0, K, Pn;
+  UINT8      *Fw, B[FT_EVENT_SZ], V[3] = { 0, 0, 0 };
+  INTN       R;
+  UINT64     T0, Hz, Seen = 0, Malas = 0;
+  HX_POINTS  P;
+
+  DEBUG ((DEBUG_INFO, "\x01[TACTIL]\x05 Panel: %a (Focaltech)\n", (CONST CHAR8 *)WSC_LCDNAME_ADDR));
+  for (Pn = 0; Pn < 4; Pn++) MmioAnd32 (0x32450254 + Pn * 4, ~(UINT32)(BIT4 | BIT5));       // pines del SPI2 en funcion 1
+  Fw = LeeArchivo (L"\\WINSOC\\himax.bin", SIZE_256KB, &FwLen);
+  AsciiSPrint (Buf, sizeof (Buf), "%d bytes", (UINT32)FwLen);
+  Check ("Firmware del tactil en la particion de sistema", Fw != NULL, Buf);
+  if (Fw == NULL) return;
+  FtSpiInit ();
+  R = FtLoadFirmware (Fw, (UINT32)FwLen);
+  FreePool (Fw);
+  if (R == 0) { FtLee (0xA3, &V[0], 1); FtLee (0x9F, &V[1], 1); FtLee (0xA6, &V[2], 1); }
+  AsciiSPrint (Buf, sizeof (Buf), "paso %d, chip %02x%02x, version %02x, estado %02x", -R, V[0], V[1], V[2], mFtRx[3]);
+  Check ("Tactil Focaltech con su firmware corriendo", R == 0, Buf);
+  if (R != 0 || !Interactive) return;
+
+  DEBUG ((DEBUG_INFO, "\x04[TACTIL] Toca la pantalla: 12 segundos de prueba (puntos verdes)\x05\n"));
+  Hz = SYSREG (cntfrq_el0);
+  T0 = SYSREG (cntvct_el0);
+  while (SYSREG (cntvct_el0) - T0 < 12 * Hz) {
+    if (FtLee (0x01, B, FT_EVENT_SZ) != 0) Malas++;
+    else if (FtPuntos (B, &P) == 0) {
+      for (K = 0; K < (UINTN)P.n; K++) { TouchDot (P.x[K], P.y[K], (P.id[K] == 0) ? 0x0000FF00 : 0x00FFFF00); Seen++; }
+    }
+    MicroSecondDelay (8000);
+  }
+  AsciiSPrint (Buf, sizeof (Buf), "%ld lecturas con dedo, %ld malas", Seen, Malas);
+  Check ("Tactil reporta toques", Seen > 0, Buf);
+}
+
 STATIC
 VOID
 TouchChecks (
@@ -691,6 +733,10 @@ TouchChecks (
   CHAR8   Buf[80];
 
   if (FixedPcdGetBool (PcdWinsocQemu)) {
+    return;
+  }
+  if (ES_FOCALTECH ()) {
+    TouchFocaltech (Interactive);
     return;
   }
 
@@ -1012,6 +1058,11 @@ STATIC VOID CgBrillo (UINT32 N)                       // brillo del panel por DS
 {
   UINT32 T;
   if (FixedPcdGetBool (PcdWinsocQemu)) return;
+  if (ES_FOCALTECH ()) {                              // panel BOE: un solo byte (0..255), paquete corto
+    for (T = 0; T < 2000 && (MmioRead32 (0x20400098) & (BIT3 | BIT5)) != (BIT3 | BIT5); T++) MicroSecondDelay (1);
+    MmioWrite32 (0x2040006C, 0x15U | (0x51U << 8) | (((N >> 4) & 0xFFU) << 16));
+    return;
+  }
   for (T = 0; T < 2000 && !(MmioRead32 (0x20400098) & BIT3); T++) MicroSecondDelay (1);
   MmioWrite32 (0x20400070, 0x51U | (N & 0xF00U) | ((N & 0xFFU) << 16));
   for (T = 0; T < 2000 && !(MmioRead32 (0x20400098) & BIT5); T++) MicroSecondDelay (1);
@@ -1120,7 +1171,7 @@ RunDiagnostics (
     DEBUG ((DEBUG_INFO, "\x01[WINSOC]\x05 Arranque rapido. \x04Manten Vol- al arrancar para ver el diagnostico.\x05\n"));
     TouchChecks (FALSE);
     DEBUG ((DEBUG_INFO, "\x01[WINSOC]\x05 Tactil listo: %a\x05\n", mFails ? "\x03" "FALLO (arranca con Vol- para ver por que)" : "\x02" "OK"));
-    if (!FixedPcdGetBool (PcdWinsocQemu) && mFails == 0) {
+    if (!FixedPcdGetBool (PcdWinsocQemu) && (mFails == 0 || ES_FOCALTECH ())) {   // sin tactil igual debe arrancar Windows
       GpuRelojes ();                   // v10e: relojes de la GPU
     }
     return;

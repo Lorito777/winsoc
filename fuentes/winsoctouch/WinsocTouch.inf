@@ -1,5 +1,5 @@
 ;
-; WINSOC - WinsocTouch: pantalla tactil Himax de la Galaxy Tab A8 (SM-X200)
+; WINSOC - WinsocTouch: pantalla tactil Himax o Focaltech de la Galaxy Tab A8 (SM-X200)
 ;
 [Version]
 Signature   = "$WINDOWS NT$"
@@ -53,4 +53,4 @@ KmdfLibraryVersion = $KMDFVERSION$
 [Strings]
 ProviderName = "WINSOC"
 DiskName     = "WINSOC Drivers"
-DeviceDesc   = "WINSOC pantalla tactil (Himax HX83102E)"
+DeviceDesc   = "WINSOC pantalla tactil (Himax / Focaltech)"

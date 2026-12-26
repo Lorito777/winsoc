@@ -1,6 +1,6 @@
 #!/bin/sh
 # =====================================================================
-#  WINSOC TALLER v3 (recovery, sin microSD)  -  instalador de Windows para la Galaxy Tab A8 SM-X200
+#  WINSOC TALLER v4 (recovery, sin microSD)  -  instalador de Windows para la Galaxy Tab A8 SM-X200
 #  1. Revisa la tablet (modelo, RAM, eMMC, tactil) y lo muestra en pantalla.
 #  2. Copia de la PROPIA tablet los archivos de chips que necesitan los drivers (WiFi, audio) a un disco "WINSOC-DATOS".
 #  3. Si todo esta bien, presta la particion userdata (buscada POR NOMBRE) al PC como disco USB.
@@ -8,7 +8,7 @@
 #  No toca frecuencias, voltajes ni reguladores.
 # =====================================================================
 DEBUG=0                                   # 1 = consola USB (COM) para pruebas; 0 en la version publica
-VER="WINSOC TALLER v3"
+VER="WINSOC TALLER v4 (Handsum fix)"
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 mount -t proc proc /proc; mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev 2>/dev/null || mdev -s
@@ -43,13 +43,14 @@ RAMK=$(grep MemTotal /proc/meminfo | tr -s ' ' | cut -d' ' -f2); RAMG=$(( ${DDR%
 say "RAM: $RAMK kB (~$RAMG GB)"
 UD=$(part userdata); UDS=0; [ -n "$UD" ] && UDS=$(( $(cat /sys/class/block/$(basename $UD)/size) / 2097152 ))
 say "userdata: ${UD:-NO ENCONTRADA} ${UDS} GB"
-TAC="desconocido"; case "$LCD" in *hx83102e*) TAC="Himax HX83102E";; esac
+TAC="desconocido"; case "$LCD" in *hx83102e*) TAC="Himax HX83102E";; *ft8201*) TAC="Focaltech FT8201 (prueba)";; *nt36523*) TAC="Novatek NT36523";; esac
 say "tactil: $TAC"
 ESTADO=OK; MOTIVO=""
 [ $ES_X200 = 1 ] || { ESTADO=NO; MOTIVO="no reconozco esta tablet como una SM-X200 (WiFi)"; }
 [ -n "$UD" ] || { ESTADO=NO; MOTIVO="no encontre la particion userdata"; }
 [ $ESTADO = OK ] && [ $UDS -lt 25 ] && { ESTADO=NO; MOTIVO="la particion de datos tiene $UDS GB (minimo 25)"; }
 [ $ESTADO = OK ] && [ "$RAMG" != 4 ] && { ESTADO=NO; MOTIVO="tiene $RAMG GB de RAM: esa version aun no esta probada"; }
+case "$TAC" in Himax*|Focaltech*) ;; *) [ $ESTADO = OK ] && { ESTADO=NO; MOTIVO="tactil no compatible / touch panel not supported: $TAC"; };; esac
 AVISO=""; [ "$TAC" = desconocido ] && AVISO="pantalla/tactil no reconocido ($LCD): puede que el tactil no responda"
 [ "$BL" = X200XXS6DYG6 ] || AVISO="$AVISO firmware $BL no probado (se probo X200XXS6DYG6)"
 say "revision: $ESTADO $MOTIVO $AVISO"
@@ -70,6 +71,9 @@ SU=$(part super) && LP=$(/bin/lpfind $SU vendor 2>>$R) && {
         # firmware del tactil: el que corresponde al panel de esta tablet (lo carga el UEFI v11 al prender)
         PAN=${LCD#lcd_}; PAN=${PAN%%_mipi*}
         [ -s "$V/firmware/${PAN}_firmware.bin" ] && cp "$V/firmware/${PAN}_firmware.bin" $D/himax.bin && say "himax.bin: copiado de vendor/firmware/${PAN}_firmware.bin"
+        # panel BOE con tactil Focaltech: su firmware tiene otro nombre (se guarda con el mismo: es "el firmware del tactil")
+        FT=$V/firmware/focaltech_ts_fw_boe.bin
+        case "$LCD" in *ft8201*) [ -s $FT ] && cp $FT $D/himax.bin && say "himax.bin: copiado de vendor/firmware/focaltech_ts_fw_boe.bin";; esac
         find $V/firmware -iname "aw882xx*acf*.bin" 2>/dev/null | while read f; do cp "$f" $D/ && say "$(basename $f): copiado de vendor"; done
         [ $DEBUG = 1 ] && { echo "== vendor: ini" >> $R; find $V -iname "*.ini" 2>/dev/null | head -60 >> $R; }
         umount /mnt/vendor
@@ -78,8 +82,8 @@ SU=$(part super) && LP=$(/bin/lpfind $SU vendor 2>>$R) && {
 if [ $DEBUG = 1 ]; then for n in socko odmko; do P=$(part $n) || continue; mkdir -p /mnt/$n; echo "== $n: $(dd if=$P bs=1 skip=1080 count=2 2>/dev/null | hexdump -e '2/1 "%02x"') (53ef = ext4)" >> $R
     mount -o ro $P /mnt/$n 2>>$R && { find /mnt/$n | head -80 >> $R; umount /mnt/$n; }; done; dmesg | tail -40 >> $R; fi
 for f in wcnmodem.bin agdsp.img wifi_board_config.ini wifi_board_config_aa.ini bt_configure_pskey.ini bt_configure_rf.ini himax.bin; do
-    [ -s $D/$f ] || { say "FALTA: $f"; ESTADO=NO; MOTIVO="falta $f. Flashea el Android original y repite."; }; done
-ls $D/aw882xx*acf*.bin >/dev/null 2>&1 || { say "FALTA: ACF de los amplificadores"; ESTADO=NO; MOTIVO="falta aw882xx acf. Flashea el Android original y repite."; }
+    [ -s $D/$f ] || { say "FALTA: $f"; [ $ESTADO = OK ] && MOTIVO="falta $f. Flashea el Android original y repite."; ESTADO=NO; }; done
+ls $D/aw882xx*acf*.bin >/dev/null 2>&1 || { say "FALTA: ACF de los amplificadores"; [ $ESTADO = OK ] && MOTIVO="falta aw882xx acf. Flashea el Android original y repite."; ESTADO=NO; }
 say "ESTADO: $ESTADO $MOTIVO $AVISO"
 cp $R $D/informe.txt
 DI=/tmp/datos.img; dd if=/dev/zero of=$DI bs=1M count=16 2>/dev/null

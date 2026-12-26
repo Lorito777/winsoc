@@ -1,6 +1,6 @@
 /*
   WINSOC - WinsocTouch.sys
-  Pantalla tactil de la Galaxy Tab A8 (Himax HX83102E por SPI2 del Unisoc T618)
+  Pantalla tactil de la Galaxy Tab A8 (Himax HX83102E o Focaltech FT8201AB, por SPI2 del Unisoc T618)
   como pantalla tactil multitoque HID para Windows
   (filtro inferior de mshidkmdf.sys, ver WinsocHidMini.h).
 
@@ -34,6 +34,8 @@ static volatile UCHAR *g_Spi, *g_ApbEb, *g_ApClk, *g_Gpio;
 #define TC_UDELAY(us)   KeStallExecutionProcessor(us)
 #pragma warning(disable: 4505 4100 4244 4389 4018)
 #include "WinsocTouchCore.h"
+#include "WinsocTouchFts.h"
+#define LCDNAME_PHYS    0x9E9FF000ULL  // pagina donde el UEFI deja el nombre del panel (en +0xF00)
 
 #define POLL_MS         10
 #define MISS_MAX        4      // v1.9
@@ -177,9 +179,28 @@ static VOID TxShow(PDEV_CTX c, ULONG N)
 
 // Como HxReadPoints, pero si el bloque de eventos no cambia en SAME_LIMIT
 // lecturas seguidas, el dedo ya no esta (el chip deja el ultimo cuadro).
+static BOOLEAN g_Fts;      // panel con tactil Focaltech ("Handsum fix")
+static ULONG g_FtMalas;
+static int WtReadPointsFt(HX_POINTS *p)
+{
+    static UCHAR b[FT_EVENT_SZ], ant[FT_EVENT_SZ];
+    p->n = 0;
+    if (FtLee (0x01, b, FT_EVENT_SZ)) return ++g_FtMalas < 10 ? -1 : 0;   // 10 seguidas malas: soltar los dedos
+    g_FtMalas = 0;
+    if (RtlCompareMemory(b, ant, FT_EVENT_SZ) == FT_EVENT_SZ) {
+        if (g_Same < 0xFFFF) g_Same++;
+    } else {
+        g_Same = 0;
+        RtlCopyMemory(ant, b, FT_EVENT_SZ);
+    }
+    if (g_Same >= SAME_LIMIT) return 0;                                   // la misma red de seguridad del Himax
+    FtPuntos (b, p);
+    return 0;
+}
 static int WtReadPoints(HX_POINTS *p)
 {
     unsigned i, x, y;
+    if (g_Fts) return WtReadPointsFt(p);
     p->n = 0;
     if (HxBusRead (0x30, g_Raw, HX_EVENT_SZ)) return -1;
     if (RtlCompareMemory(g_Raw, g_Prev, HX_EVENT_SZ) == HX_EVENT_SZ) {
@@ -401,9 +422,18 @@ NTSTATUS WtDeviceAdd(WDFDRIVER Driver, PWDFDEVICE_INIT Init)
     if (!g_Spi || !g_ApbEb || !g_ApClk || !g_Gpio) return STATUS_INSUFFICIENT_RESOURCES;
 
     // El UEFI ya dejo el chip con su firmware corriendo; solo reconfiguramos el SPI.
-    TcSpiInit();
-    id = HxReadId();
-    c->SpiOk = ((id >> 8) == 0x8310);
+    {
+        volatile UCHAR *n = Map(LCDNAME_PHYS, 0x1000, PAGE_READWRITE | PAGE_NOCACHE);
+        if (n) { g_Fts = FtEsPanel ((const volatile char *)n + 0xF00) != 0; MmUnmapIoSpace((PVOID)n, 0x1000); }
+    }
+    if (g_Fts) {
+        FtSpiInit();
+        for (id = 0; id < 5 && !c->SpiOk; id++) c->SpiOk = FtVivo() != 0;
+    } else {
+        TcSpiInit();
+        id = HxReadId();
+        c->SpiOk = ((id >> 8) == 0x8310);
+    }
 #ifdef WINSOC_FAKE
 hid:
 #endif
@@ -411,7 +441,9 @@ hid:
     st = HmInit(dev, &c->Hid, g_Desc, sizeof(g_Desc), 0x5753, 0x0002, WtGetFeature);
     if (!NT_SUCCESS(st)) return st;
     c->Hid.DiagKey = L"WinsocTouch\\Diag";                 // v1.8: pistas en el registro
-    HmDiag(&c->Hid, L"Version", 0x190);
+    HmDiag(&c->Hid, L"Version", 0x240);
+    HmDiag(&c->Hid, L"Focaltech", g_Fts);
+    HmDiag(&c->Hid, L"SpiOk", c->SpiOk);
 
     WDF_TIMER_CONFIG_INIT_PERIODIC(&tcfg, WtTimer, POLL_MS);
     WDF_OBJECT_ATTRIBUTES_INIT(&attr);
