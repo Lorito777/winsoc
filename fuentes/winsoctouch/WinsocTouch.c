@@ -14,6 +14,7 @@
     5 verde = Windows pidio el "maximo de dedos" (reconocio la pantalla tactil)
 */
 
+#include <initguid.h>
 #include <ntddk.h>
 #include <wdf.h>
 #include "WinsocHidMini.h"
@@ -58,6 +59,8 @@ struct _DEV_CTX {
     volatile ULONG *Fb;
     HIDMINI         Hid;
     WDFTIMER        Timer;
+    WDFWORKITEM     Informe;          // Focaltech: contadores al registro (WinsocTouch\Diag)
+    PVOID           Energia;
     BOOLEAN         SpiOk;
     ULONG           Reports;
     USHORT          LastX[NFING], LastY[NFING];
@@ -75,6 +78,8 @@ DRIVER_INITIALIZE DriverEntry;
 EVT_WDF_DRIVER_DEVICE_ADD WtDeviceAdd;
 EVT_WDF_OBJECT_CONTEXT_CLEANUP WtCleanup;
 EVT_WDF_TIMER WtTimer;
+EVT_WDF_WORKITEM WtInforme;
+POWER_SETTING_CALLBACK WtEnergia;
 EVT_WDF_DEVICE_SELF_MANAGED_IO_INIT WtIoInit;
 
 // ---- HID: pantalla tactil, 10 dedos, coordenadas del panel ---------------
@@ -180,21 +185,37 @@ static VOID TxShow(PDEV_CTX c, ULONG N)
 // Como HxReadPoints, pero si el bloque de eventos no cambia en SAME_LIMIT
 // lecturas seguidas, el dedo ya no esta (el chip deja el ultimo cuadro).
 static BOOLEAN g_Fts;      // panel con tactil Focaltech ("Handsum fix")
-static ULONG g_FtMalas;
+static volatile UCHAR *g_Eic;             // EIC async, banco 0: la linea INT del tactil es el bit 0
+static volatile LONG g_Cable = -1;        // 1 = con cargador (lo avisa Windows)
+static LONG g_CablePuesto = -1;
+static ULONG g_CableFallas, g_Sensible, g_SensibleOk, g_AvisoNivel;
+#define EIC_PHYS     0x32020000ULL
+#define EIC_ASYNC    0xA0
+#define EIC_RD(r)    READ_REGISTER_ULONG((volatile ULONG *)(g_Eic + EIC_ASYNC + (r)))
+#define EIC_WR(r, v) WRITE_REGISTER_ULONG((volatile ULONG *)(g_Eic + EIC_ASYNC + (r)), (v))
+
+static VOID FtAvisoInit(VOID)             // flanco de bajada, igual que Samsung; no se habilita la interrupcion
+{
+    if (!g_Eic) return;
+    EIC_WR(0x14, EIC_RD(0x14) & ~1u);     // INTBOTH
+    EIC_WR(0x10, EIC_RD(0x10) & ~1u);     // INTMODE = flanco
+    EIC_WR(0x18, EIC_RD(0x18) & ~1u);     // INTPOL = bajada
+    EIC_WR(0x0C, 1u);                     // INTCLR
+}
+static int FtAviso(VOID)
+{
+    if (!g_Eic) return 1;
+    if (EIC_RD(0x04) & 1u) { EIC_WR(0x0C, 1u); return 1; }
+    if (!(EIC_RD(0x1C) & 1u)) { g_AvisoNivel++; return 1; }
+    return 0;
+}
 static int WtReadPointsFt(HX_POINTS *p)
 {
-    static UCHAR b[FT_EVENT_SZ], ant[FT_EVENT_SZ];
-    p->n = 0;
-    if (FtLee (0x01, b, FT_EVENT_SZ)) return ++g_FtMalas < 10 ? -1 : 0;   // 10 seguidas malas: soltar los dedos
-    g_FtMalas = 0;
-    if (RtlCompareMemory(b, ant, FT_EVENT_SZ) == FT_EVENT_SZ) {
-        if (g_Same < 0xFFFF) g_Same++;
-    } else {
-        g_Same = 0;
-        RtlCopyMemory(ant, b, FT_EVENT_SZ);
+    LONG cable = g_Cable;
+    if (cable >= 0 && cable != g_CablePuesto && g_CableFallas < 20) {     // Samsung: registro 0x8B = 1 con cargador
+        if (FtPone (0x8B, (UCHAR)cable) == 0) { g_CablePuesto = cable; g_CableFallas = 0; } else g_CableFallas++;
     }
-    if (g_Same >= SAME_LIMIT) return 0;                                   // la misma red de seguridad del Himax
-    FtPuntos (b, p);
+    FtTurno (FtAviso(), p);
     return 0;
 }
 static int WtReadPoints(HX_POINTS *p)
@@ -258,6 +279,7 @@ VOID WtTimer(WDFTIMER Timer)
     }
 #else
     if (WtReadPoints(&p) != 0) return;
+    if (g_Fts && c->Informe && (mFt.turnos % 1000) == 0) WdfWorkItemEnqueue(c->Informe);
     if ((++g_Polls % 20) == 0) TxShow(c, (ULONG) p.n);
 #endif
 #ifdef WINSOC_HORIZONTAL
@@ -355,10 +377,37 @@ VOID WtTimer(WDFTIMER Timer)
     c->PrevMask = mask;
 }
 
+// Focaltech: cada ~10-15 s, solo si hubo toques nuevos, deja los contadores en el registro para el informe
+VOID WtInforme(WDFWORKITEM Item)
+{
+    static ULONG ToquesAntes = 0xFFFFFFFF;
+    PDEV_CTX c = GetCtx(WdfWorkItemGetParentObject(Item));
+    if (mFt.toques == ToquesAntes) return;
+    ToquesAntes = mFt.toques;
+    HmDiag(&c->Hid, L"Turnos", mFt.turnos);     HmDiag(&c->Hid, L"Avisos", mFt.avisos);
+    HmDiag(&c->Hid, L"AvisosPorNivel", g_AvisoNivel);
+    HmDiag(&c->Hid, L"Leidas", mFt.leidas);     HmDiag(&c->Hid, L"Malas", mFt.malas);
+    HmDiag(&c->Hid, L"Perdio", mFt.perdio);     HmDiag(&c->Hid, L"Toques", mFt.toques);
+    HmDiag(&c->Hid, L"SinAviso", mFt.sinaviso); HmDiag(&c->Hid, L"Siempre", mFt.siempre);
+    HmDiag(&c->Hid, L"PresionMin", mFt.presMin); HmDiag(&c->Hid, L"PresionMax", mFt.presMax);
+    HmDiag(&c->Hid, L"AreaMax", mFt.areaMax);
+    HmDiag(&c->Hid, L"Cable", (ULONG)g_Cable);  HmDiag(&c->Hid, L"CablePuesto", (ULONG)g_CablePuesto);
+}
+
+NTSTATUS WtEnergia(LPCGUID Que, PVOID Valor, ULONG Largo, PVOID Ctx)
+{
+    UNREFERENCED_PARAMETER(Ctx);
+    if (Valor && Largo >= sizeof(ULONG) && RtlCompareMemory(Que, &GUID_ACDC_POWER_SOURCE, sizeof(GUID)) == sizeof(GUID))
+        InterlockedExchange(&g_Cable, *(ULONG *)Valor == PoAc ? 1 : 0);
+    return STATUS_SUCCESS;
+}
+
 VOID WtCleanup(WDFOBJECT Object)
 {
     PDEV_CTX c = GetCtx(Object);
+    if (c->Energia) { PoUnregisterPowerSettingCallback(c->Energia); c->Energia = NULL; }
     if (c->Timer) WdfTimerStop(c->Timer, TRUE);
+    if (g_Eic)    { MmUnmapIoSpace((PVOID)g_Eic, 0x1000); g_Eic = NULL; }
     if (g_Spi)    MmUnmapIoSpace((PVOID)g_Spi, 0x1000);
     if (g_ApbEb)  MmUnmapIoSpace((PVOID)g_ApbEb, 0x1000);
     if (g_ApClk)  MmUnmapIoSpace((PVOID)g_ApClk, 0x1000);
@@ -429,6 +478,17 @@ NTSTATUS WtDeviceAdd(WDFDRIVER Driver, PWDFDEVICE_INIT Init)
     if (g_Fts) {
         FtSpiInit();
         for (id = 0; id < 5 && !c->SpiOk; id++) c->SpiOk = FtVivo() != 0;
+        g_Eic = Map(EIC_PHYS, 0x1000, PAGE_READWRITE | PAGE_NOCACHE);
+        FtAvisoInit();
+        {
+            WDFKEY k;
+            DECLARE_CONST_UNICODE_STRING(nom, L"Sensible");
+            if (NT_SUCCESS(WdfDriverOpenParametersRegistryKey(WdfGetDriver(), KEY_READ, WDF_NO_OBJECT_ATTRIBUTES, &k))) {
+                if (!NT_SUCCESS(WdfRegistryQueryULong(k, &nom, &g_Sensible))) g_Sensible = 0;
+                WdfRegistryClose(k);
+            }
+        }
+        if (c->SpiOk) for (id = 0; id < 5 && !g_SensibleOk; id++) g_SensibleOk = FtPone (0xC0, g_Sensible ? 1 : 0) == 0;
     } else {
         TcSpiInit();
         id = HxReadId();
@@ -441,9 +501,19 @@ hid:
     st = HmInit(dev, &c->Hid, g_Desc, sizeof(g_Desc), 0x5753, 0x0002, WtGetFeature);
     if (!NT_SUCCESS(st)) return st;
     c->Hid.DiagKey = L"WinsocTouch\\Diag";                 // v1.8: pistas en el registro
-    HmDiag(&c->Hid, L"Version", 0x240);
+    HmDiag(&c->Hid, L"Version", 0x250);
     HmDiag(&c->Hid, L"Focaltech", g_Fts);
     HmDiag(&c->Hid, L"SpiOk", c->SpiOk);
+    if (g_Fts) {
+        WDF_WORKITEM_CONFIG wc;
+        HmDiag(&c->Hid, L"Sensible", g_Sensible);
+        HmDiag(&c->Hid, L"SensibleOk", g_SensibleOk);
+        WDF_WORKITEM_CONFIG_INIT(&wc, WtInforme);
+        WDF_OBJECT_ATTRIBUTES_INIT(&attr);
+        attr.ParentObject = dev;
+        if (!NT_SUCCESS(WdfWorkItemCreate(&wc, &attr, &c->Informe))) c->Informe = NULL;
+        if (!NT_SUCCESS(PoRegisterPowerSettingCallback(NULL, &GUID_ACDC_POWER_SOURCE, WtEnergia, NULL, &c->Energia))) c->Energia = NULL;
+    }
 
     WDF_TIMER_CONFIG_INIT_PERIODIC(&tcfg, WtTimer, POLL_MS);
     WDF_OBJECT_ATTRIBUTES_INIT(&attr);

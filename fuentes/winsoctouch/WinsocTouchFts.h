@@ -5,7 +5,8 @@
   Con FT_CARGA definido (UEFI) trae ademas la carga del firmware, que este chip tampoco guarda.
 
   Fuente de referencia: kernel de Samsung, drivers/input/touchscreen/Tab_A8/focaltech_touch.
-  Sin probar en una tablet: comprobado solo con un chip simulado (prueba_fts.c).
+  26-dic-2026: funciona en la tablet de Handsum (XDA), pero respondia mal a los toques. v2.5: leer solo cuando el
+  chip avisa por su linea INT (como Samsung), decirle cuando hay cargador y ajuste opcional de sensibilidad.
 
   SPDX-License-Identifier: GPL-2.0-only
 **/
@@ -124,6 +125,66 @@ TC_FN int FtPuntos (const unsigned char *b, HX_POINTS *p)       // b[0] = regist
   }
   return 0;
 }
+
+#ifndef FT_CARGA
+// ------------------------------------------------- lectura por turnos (Windows) -----
+// Samsung solo lee cuando el chip baja la linea INT (EIC async 0). Preguntarle sin parar puede estorbarle.
+// En cada turno del reloj: si aviso, se lee; si no, vale lo ultimo leido. Redes de seguridad: una lectura cada
+// FT_TURNOS sin avisos, y si aparecen dedos sin aviso 3 veces seguidas, se vuelve a preguntar siempre (como la v2.4).
+#define FT_TURNOS  7
+#ifndef FT_EVENTOS
+#define FT_EVENTOS(b)  FtLee (0x01, (b), FT_EVENT_SZ)
+#endif
+typedef struct {
+  unsigned turnos, avisos, leidas, malas, perdio, toques, sinaviso, siempre, callado, seguidas, iguales;
+  unsigned presMin, presMax, areaMax;
+  HX_POINTS ult;
+} FT_ESTADO;
+static FT_ESTADO mFt;
+
+TC_FN void FtTurno (int aviso, HX_POINTS *p)
+{
+  static unsigned char b[FT_EVENT_SZ], ant[FT_EVENT_SZ];
+  HX_POINTS q;
+  unsigned i, igual = 1;
+
+  mFt.turnos++; mFt.callado++;
+  if (aviso) mFt.avisos++;
+  if (!aviso && !mFt.siempre && mFt.callado < FT_TURNOS) { *p = mFt.ult; return; }
+  mFt.callado = 0;
+  if (FT_EVENTOS (b)) {
+    mFt.malas++;
+    if (++mFt.seguidas >= 10) mFt.ult.n = 0;                    // no contesta: soltar los dedos
+    *p = mFt.ult;
+    return;
+  }
+  mFt.leidas++; mFt.seguidas = 0;
+  if (FtPuntos (b, &q) == -2) mFt.perdio++;
+  for (i = 0; i < FT_EVENT_SZ; i++) { if (b[i] != ant[i]) igual = 0; ant[i] = b[i]; }
+  mFt.iguales = igual ? mFt.iguales + 1 : 0;
+  if (mFt.iguales >= 300) q.n = 0;                              // 300 lecturas identicas: no es un dedo
+  if (q.n && !mFt.ult.n) {
+    mFt.toques++;
+    if (aviso) mFt.sinaviso = 0;
+    else if (!mFt.siempre && ++mFt.sinaviso >= 3) mFt.siempre = 1;
+  }
+  if (q.n) {                                                    // para el informe: que tan fuerte ve el dedo
+    if (!mFt.presMin || b[6] < mFt.presMin) mFt.presMin = b[6];
+    if (b[6] > mFt.presMax) mFt.presMax = b[6];
+    if ((unsigned)(b[7] >> 4) > mFt.areaMax) mFt.areaMax = b[7] >> 4;
+  }
+  mFt.ult = q;
+  *p = q;
+}
+
+TC_FN int FtPone (unsigned char reg, unsigned char v)           // escribir un registro y comprobarlo
+{
+  unsigned char c[2], r = 0xFF;
+  c[0] = reg; c[1] = v;
+  if (FtEscribe (c, 2) || FtLee (reg, &r, 1)) return -1;
+  return r == v ? 0 : -1;
+}
+#endif
 
 #ifdef FT_CARGA
 // ------------------------------------------------- carga del firmware -----
