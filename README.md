@@ -14,17 +14,18 @@ Windows 11 ARM64 running natively on the tablet, with no virtual machine and no 
 
 ## Download
 
-**[WINSOC v1.0 (zip)](https://github.com/Lorito777/winsoc/releases/latest/download/WINSOC_SM-X200.zip)**, 91 MB
+**[WINSOC v1.1 (zip)](https://github.com/Lorito777/winsoc/releases/latest/download/WINSOC_SM-X200.zip)**, 91 MB
 
 SHA-256: `80ba95e28f2618328168807e19fff57d65787896ca11aa19c40ab547b84f8026`
 
-Then follow the **[step-by-step guide](GUIDE.md)**.
+Then follow the **[step-by-step guide](GUIDE.md)**. Already on 1.0? You can [update without reinstalling Windows](GUIDE.md#updating-from-10).
 
 ## Will it work on my tablet?
 
 | Model | Supported? |
 |---|---|
-| SM-X200 (WiFi), 4 GB of RAM | **Yes** |
+| SM-X200 (WiFi), 4 GB of RAM | **Yes**, with Himax or Focaltech touch (detected automatically) |
+| SM-X200 with Novatek touch | Not yet. The workshop tells you before anything is erased |
 | SM-X200, 3 GB of RAM | No. The installer rejects it |
 | SM-X205 (LTE) | No. The installer rejects it |
 | Other Tab A8 models | No |

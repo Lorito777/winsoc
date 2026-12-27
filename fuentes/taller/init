@@ -8,7 +8,7 @@
 #  No toca frecuencias, voltajes ni reguladores.
 # =====================================================================
 DEBUG=0                                   # 1 = consola USB (COM) para pruebas; 0 en la version publica
-VER="WINSOC TALLER v4 (Handsum fix)"
+VER="WINSOC TALLER v4"
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 mount -t proc proc /proc; mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev 2>/dev/null || mdev -s
@@ -43,7 +43,7 @@ RAMK=$(grep MemTotal /proc/meminfo | tr -s ' ' | cut -d' ' -f2); RAMG=$(( ${DDR%
 say "RAM: $RAMK kB (~$RAMG GB)"
 UD=$(part userdata); UDS=0; [ -n "$UD" ] && UDS=$(( $(cat /sys/class/block/$(basename $UD)/size) / 2097152 ))
 say "userdata: ${UD:-NO ENCONTRADA} ${UDS} GB"
-TAC="desconocido"; case "$LCD" in *hx83102e*) TAC="Himax HX83102E";; *ft8201*) TAC="Focaltech FT8201 (prueba)";; *nt36523*) TAC="Novatek NT36523";; esac
+TAC="desconocido"; case "$LCD" in *hx83102e*) TAC="Himax HX83102E";; *ft8201*) TAC="Focaltech FT8201";; *nt36523*) TAC="Novatek NT36523";; esac
 say "tactil: $TAC"
 ESTADO=OK; MOTIVO=""
 [ $ES_X200 = 1 ] || { ESTADO=NO; MOTIVO="no reconozco esta tablet como una SM-X200 (WiFi)"; }

@@ -263,6 +263,10 @@ static HWND Btn(const WCHAR *t, int id, int x, int y, int w, int hh, DWORD st)
 void __stdcall Inicio(void)
 {
     WNDCLASSW wc; MSG msg; HDC dc; HWND prev;
+    STARTUPINFOW si; int abrir;
+    // abierto por una persona (acceso directo, con /ver) -> mostrar la ventana ya; al iniciar sesion -> solo el icono
+    GetStartupInfoW(&si);
+    { const WCHAR *c = GetCommandLineW(); int n = lstrlenW(c); abrir = (si.dwFlags & 0x800) || (n >= 4 && !lstrcmpiW(c + n - 4, L"/ver")); }   // 0x800 = STARTF_TITLEISLINKNAME
     CreateMutexW(NULL, TRUE, L"Local\\WinsocRedes");
     if (GetLastError() == ERROR_ALREADY_EXISTS) { prev = FindWindowW(L"WinsocRedes", NULL); if (prev) PostMessageW(prev, WM_TRAY, 0, WM_LBUTTONUP); ExitProcess(0); }
     SetProcessDPIAware();
@@ -300,6 +304,7 @@ void __stdcall Inicio(void)
     gNid.uCallbackMessage = WM_TRAY; gNid.hIcon = MakeIcon(0, 0); lstrcpyW(gNid.szTip, L"WINSOC WiFi");
     while (!Shell_NotifyIconW(NIM_ADD, &gNid)) Sleep(2000);       // al iniciar sesion la barra puede no estar lista
     Refresh(1);
+    if (abrir) { Place(); Pedir("BUSCAR"); }
     SetTimer(gWnd, 1, 2000, NULL);
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
         if (msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN && msg.hwnd == gPass) { SendMessageW(gWnd, WM_COMMAND, ID_OK, 0); continue; }

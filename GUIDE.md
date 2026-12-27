@@ -92,7 +92,7 @@ If something fails halfway, run the same file again. It starts over with no prob
 ## Step 7. Check
 
 1. Open **"WINSOC - chequeo"** (check) on the desktop and wait a minute. Everything must be green and end with **"Todo bien"** (all good).
-2. Open **"WiFi - mis redes"** (my networks) and connect. Only **2.4 GHz** networks appear.
+2. Open **"WiFi - mis redes"** (my networks) and connect. Only **2.4 GHz** networks appear. It has to be WPA2. The WiFi menu that comes with Windows stays empty: that is normal, use this one.
 3. The clock corrects itself after a few minutes online. If it is off by hours, change the time zone in Settings > Time & language.
 
 ### Recommended: smooth YouTube
@@ -123,6 +123,17 @@ YouTube sometimes sends video in **AV1**, which this chip cannot decode. Install
 **Entering the workshop by hand:** with the tablet off and plugged into the PC, hold **Vol+ and Power** until it appears. Run those files on the PC, as administrator.
 
 If you ask for help, send a photo of the check. **Do not post** `wifid_log.txt`: it contains the names of your neighbours' networks.
+
+## Updating from 1.0
+
+It keeps Windows and your files, and it takes a couple of minutes. Do it with the battery at 50% or more.
+
+1. Extract the 1.1 zip into a new folder.
+2. With the tablet off and plugged into the PC, hold **Vol+ and Power** until the workshop appears. Wait for **CONECTADA AL PC** (connected) in green.
+3. In `2_instalador`, right-click **`ACTUALIZAR_DE_1.0_A_1.1.bat`** > **Run as administrator**.
+4. When it says **DONE**, unplug the cable and turn the tablet on.
+
+If something gets worse, enter the workshop again and run `VOLVER_A_1.0.bat`. There is no need to flash anything with Odin.
 
 ## Going back to Android
 

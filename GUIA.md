@@ -90,7 +90,7 @@ Si algo falla a la mitad, vuelve a correr el mismo archivo. Empieza de cero sin 
 ## Paso 7. Revisar
 
 1. Abre **"WINSOC - chequeo"** en el escritorio y espera un minuto. Todo debe salir en verde.
-2. Abre **"WiFi - mis redes"** y conéctate. Solo aparecen redes de **2,4 GHz**. La hora se corrige sola después de unos minutos.
+2. Abre **"WiFi - mis redes"** y conéctate. Solo aparecen redes de **2,4 GHz**. Tienen que ser WPA2. El menú de WiFi de Windows queda vacío: es normal, usa este. La hora se corrige sola después de unos minutos.
 3. Si la hora queda corrida, cambia la zona en Configuración > Hora e idioma.
 
 ### Recomendado: YouTube fluido
@@ -121,6 +121,17 @@ YouTube a veces manda los videos en **AV1**, que este chip no sabe decodificar. 
 **Entrar al taller a mano:** con la tablet apagada y conectada al PC, mantén **Vol+ y Power** hasta que aparezca.
 
 Si pides ayuda, manda una foto del chequeo. **No publiques** `wifid_log.txt`: ahí salen los nombres de las redes de tus vecinos.
+
+## Actualizar desde la 1.0
+
+Conserva Windows y tus archivos, y toma un par de minutos. Hazlo con la batería en 50 % o más.
+
+1. Descomprime el zip de la 1.1 en una carpeta nueva.
+2. Con la tablet apagada y conectada al PC, mantén **Vol+ y Power** hasta que salga el taller. Espera **CONECTADA AL PC** en verde.
+3. En `2_instalador`, clic derecho en **`ACTUALIZAR_DE_1.0_A_1.1.bat`** > **Ejecutar como administrador**.
+4. Cuando diga **LISTO**, desconecta el cable y prende la tablet.
+
+Si algo queda peor, vuelve al taller y corre `VOLVER_A_1.0.bat`. No hay que flashear nada con Odin.
 
 ## Volver a Android
 
