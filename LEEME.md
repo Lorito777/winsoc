@@ -15,7 +15,7 @@ Windows 11 ARM64 corriendo directo sobre la tablet, sin máquina virtual y sin m
 
 **[WINSOC v1.1 (zip)](https://github.com/Lorito777/winsoc/releases/latest/download/WINSOC_SM-X200.zip)**, 91 MB
 
-SHA-256: `80ba95e28f2618328168807e19fff57d65787896ca11aa19c40ab547b84f8026`
+SHA-256: `b7d2c309096aee5139bf9d43202d65bd69b8aeb6bcb6e017bd18ff8f589499aa`
 
 ¿Ya tienes la 1.0? Puedes [actualizar sin reinstalar Windows](GUIA.md#actualizar-desde-la-10).
 
