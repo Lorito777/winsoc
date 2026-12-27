@@ -1,0 +1,18 @@
+d3d10umd: an event query answers TRUE once it has data
+
+Panfrost has no PIPE_QUERY_GPU_FINISHED (get_query_result falls in "TODO:
+more queries" and returns true with the result untouched), so QueryGetData
+gave S_OK and FALSE for D3D10_QUERY_EVENT, forever. TextInputHost.exe (the
+touch keyboard) polls until TRUE and never came back: 34096 QueryGetData in
+119 s. For an event query, S_OK always comes with TRUE.
+
+--- a/src/gallium/frontends/d3d10umd/Query.cpp
++++ b/src/gallium/frontends/d3d10umd/Query.cpp
+@@ -286,5 +286,7 @@
+    if (pData) {
+       switch (pQuery->Type) {
+       case D3D10DDI_QUERY_EVENT:
++         *(BOOL *)pData = TRUE;
++         break;
+       case D3D10DDI_QUERY_OCCLUSIONPREDICATE:
+       case D3D10DDI_QUERY_STREAMOVERFLOWPREDICATE:
