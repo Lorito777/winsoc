@@ -116,6 +116,7 @@ YouTube sometimes sends video in **AV1**, which this chip cannot decode. Install
 | "Just a moment..." and it restarts over and over | Enter the workshop and run `ARREGLAR_PRIMER_ARRANQUE.bat` |
 | No WiFi, Bluetooth or sound | Enter the workshop and run `COMPLETAR_INSTALACION.bat` |
 | Touch doesn't respond | Same: `COMPLETAR_INSTALACION.bat` |
+| Brightness goes up and down by itself | Turn **Energy saver** off and on in the quick panel, next to the clock |
 | The microSD doesn't appear | Turn the tablet off, insert it and turn it on again |
 | It doesn't charge | Look at the temperature in the check. If it is normal, try another cable |
 | It doesn't turn on | Hold Power and Vol- for 20 seconds. If nothing changes, leave it charging for a while |

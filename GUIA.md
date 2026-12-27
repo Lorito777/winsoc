@@ -114,6 +114,7 @@ YouTube a veces manda los videos en **AV1**, que este chip no sabe decodificar. 
 | "Un momento..." y se reinicia una y otra vez | Entra al taller y corre `ARREGLAR_PRIMER_ARRANQUE.bat` |
 | No hay WiFi, Bluetooth o sonido | Entra al taller y corre `COMPLETAR_INSTALACION.bat` |
 | El táctil no responde | Lo mismo: `COMPLETAR_INSTALACION.bat` |
+| El brillo sube y baja solo | Apaga y prende **Ahorro de energía** en el panel rápido, junto al reloj |
 | La microSD no aparece | Apaga la tablet, métela y vuelve a prender |
 | No carga | Mira la temperatura en el chequeo. Si está normal, prueba otro cable |
 | No prende | Mantén Power y Vol- por 20 segundos. Si sigue igual, déjala cargando un rato |
