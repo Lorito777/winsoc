@@ -37,7 +37,12 @@ int main(void) { int i, j, n;
   cero(); dedo(1); for (i = n = 0; i < 400; i++) { turno(1); n += p.n == 1; } VE(n == 400, "dedo quieto 6 segundos con avisos: sigue apoyado (clic derecho a proposito)");
   cero(); dedo(1); turno(1); for (i = n = 0; i < 60; i++) { turno(i % 5 == 4); n += p.n == 1; } VE(n == 60, "avisos perdidos de a 4: no corta el dedo");
   cero(); dedo(1); turno(1); dato[1] = 0; turno(1); VE(p.n == 1 && mFt.raras == 1, "cuadro raro (apoyado con cero dedos): lo ignora, como Samsung"); for (i = 0; i < 6; i++) turno(0); VE(!p.n, "pero si despues se calla, lo suelta");
-  cero(); for (i = 0; i < 30 && !mFt.siempre; i++) { dedo(1); for (j = 0; j < 7; j++) turno(0); } VE(mFt.siempre, "la linea no avisa nunca: vuelve a preguntar siempre");
+  cero(); for (i = 0; i < 40 && !mFt.siempre; i++) { dedo(1); for (j = 0; j < 7; j++) turno(0); } VE(mFt.siempre, "la linea no avisa nunca: vuelve a preguntar siempre");
   dedo(1); turno(0); VE(p.n == 1, "y asi tambien ve el dedo"); for (i = 0; i < 320; i++) turno(0); VE(!p.n, "preguntando siempre, 300 identicas: lo suelta");
+  /* reporte de Handsum del 26-dic 19:20: se toco la pantalla mientras Windows arrancaba y quedo un dedo viejo antes del primer aviso */
+  cero(); dedo(1); for (i = n = 0; i < 1000; i++) { turno(0); n += p.n; } VE(!n && !mFt.siempre && mFt.pegados > 100, "dedo viejo desde el arranque: no lo cree ni se pone a preguntar siempre");
+  for (i = 0; i < 40; i++) { for (j = 0; j < 8; j++) { dedo(1); turno(1); } dato[1] = 0; dato[2] |= 0x40; turno(1); dedo(1); for (j = 0; j < 4; j++) turno(0); dedo(1); for (j = 0; j < 12; j++) turno(0); }
+  VE(mFt.toques == 40 && mFt.revive == 0, "y despues 40 toques cuentan 40, sin revivir");
+  cero(); for (i = 0; i < 40; i++) { dedo(1); for (j = 0; j < 7; j++) turno(0); } n = mFt.siempre; turno(1); VE(n && !mFt.siempre, "si estaba preguntando siempre y llega un aviso: vuelve a los avisos");
   cero(); dedo(1); turno(1); falla = 1; for (i = 0; i < 9; i++) turno(1); VE(p.n == 1, "9 lecturas malas: aguanta"); turno(1); VE(!p.n, "10 malas: suelta el dedo");
   printf("\n%d bien, %d mal\n", bien, mal); return mal; }

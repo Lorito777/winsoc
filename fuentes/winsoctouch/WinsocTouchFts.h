@@ -133,7 +133,9 @@ TC_FN int FtPuntos (const unsigned char *b, HX_POINTS *p)       // b[0] = regist
 // dedos sin aviso, y Windows creia que se dejaba presionado). Por eso, v2.6:
 //   - solo cuenta lo que se lee con aviso;
 //   - si hay un dedo y el chip se calla FT_SILENCIO turnos, el dedo ya no esta;
-//   - si la linea no avisa NUNCA y aun asi se ven dedos, se pregunta siempre (como la v2.4).
+//   - si la linea no avisa NUNCA y aun asi se ven dedos QUE SE MUEVEN, se pregunta siempre (como la v2.4). v2.7: un
+//     dedo quieto no cuenta (es el que quedo en el registro si se toco la pantalla mientras Windows arrancaba), y con
+//     el primer aviso se vuelve a leer solo con avisos. En la v2.6 eso la dejaba preguntando siempre: clic sostenido.
 #define FT_TURNOS    7
 #define FT_SILENCIO  6
 #ifndef FT_EVENTOS
@@ -145,7 +147,7 @@ TC_FN int FtPuntos (const unsigned char *b, HX_POINTS *p)       // b[0] = regist
 #define FT_TRAZAS    16
 typedef struct { unsigned ini, dura, avisos, fin, dedos, mueve, ids; unsigned char b[8]; } FT_TRAZA;   // fin: 1 = lo dijo el chip, 2 = se callo, 3 = no contesta, 4 = lecturas identicas
 typedef struct {
-  unsigned turnos, avisos, leidas, malas, perdio, raras, toques, pegados, siempre, callado, silencio, seguidas, iguales;
+  unsigned turnos, avisos, leidas, malas, perdio, raras, toques, pegados, movidos, px, py, siempre, callado, silencio, seguidas, iguales;
   unsigned presMin, presMax, areaMax, revive, finUlt, x0, y0, t0;
   HX_POINTS ult;
   FT_TRAZA tz[FT_TRAZAS], act;
@@ -184,7 +186,7 @@ TC_FN void FtTurno (int aviso, HX_POINTS *p)
 
   q.n = 0;
   mFt.turnos++; mFt.callado++;
-  if (aviso) { mFt.avisos++; mFt.silencio = 0; } else mFt.silencio++;
+  if (aviso) { mFt.avisos++; mFt.silencio = 0; mFt.siempre = 0; } else mFt.silencio++;
   if (!aviso && !mFt.siempre) {
     if (mFt.ult.n) {
       if (mFt.silencio >= FT_SILENCIO) FtPon (&q, b, 2);        // se callo: el dedo ya no esta
@@ -194,7 +196,12 @@ TC_FN void FtTurno (int aviso, HX_POINTS *p)
       else {
         mFt.leidas++;
         if (FtPuntos (b, &q) == -2) mFt.perdio++;
-        if (q.n) { mFt.pegados++; if (mFt.avisos == 0 && mFt.pegados >= 20) mFt.siempre = 1; }
+        if (q.n) {
+          mFt.pegados++;
+          if (mFt.pegados > 1 && (q.x[0] != mFt.px || q.y[0] != mFt.py)) mFt.movidos++;
+          mFt.px = q.x[0]; mFt.py = q.y[0];
+          if (mFt.avisos == 0 && mFt.movidos >= 20) mFt.siempre = 1;
+        }
       }
     }
     *p = mFt.ult;

@@ -393,6 +393,7 @@ VOID WtInforme(WDFWORKITEM Item)
     HmDiag(&c->Hid, L"Perdio", mFt.perdio);     HmDiag(&c->Hid, L"Toques", mFt.toques);
 HmDiag(&c->Hid, L"Raras", mFt.raras);
     HmDiag(&c->Hid, L"Pegados", mFt.pegados);   HmDiag(&c->Hid, L"Siempre", mFt.siempre);
+    HmDiag(&c->Hid, L"Movidos", mFt.movidos);
     HmDiag(&c->Hid, L"Revive", mFt.revive);     HmDiag(&c->Hid, L"Milisegundos", FT_AHORA());
     HmDiag(&c->Hid, L"FilaMax", g_FilaMax);
     {   // los ultimos toques, uno por linea
@@ -527,7 +528,7 @@ hid:
     st = HmInit(dev, &c->Hid, g_Desc, sizeof(g_Desc), 0x5753, 0x0002, WtGetFeature);
     if (!NT_SUCCESS(st)) return st;
     c->Hid.DiagKey = L"WinsocTouch\\Diag";                 // v1.8: pistas en el registro
-    HmDiag(&c->Hid, L"Version", 0x260);
+    HmDiag(&c->Hid, L"Version", 0x270);
     HmDiag(&c->Hid, L"Focaltech", g_Fts);
     HmDiag(&c->Hid, L"SpiOk", c->SpiOk);
     if (g_Fts) {
