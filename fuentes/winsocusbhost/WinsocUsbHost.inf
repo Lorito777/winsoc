@@ -1,0 +1,49 @@
+; WINSOC - WinsocUsbHost: el puerto USB de la tablet, para los drivers de Windows
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = USB
+ClassGuid   = {36fc9e60-c465-11cf-8056-444553540000}
+Provider    = %ProviderName%
+CatalogFile = WinsocUsbHost.cat
+DriverVer   = 12/31/2026,3.0.0.13
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+WinsocUsbHost.sys = 1
+
+[Manufacturer]
+%ProviderName% = Winsoc, NTARM64
+
+[Winsoc.NTARM64]
+%DeviceDesc% = Usb_Inst, root\WinsocUsbHost
+
+[Usb_Inst.NT]
+CopyFiles = @WinsocUsbHost.sys
+
+[Usb_Inst.NT.Services]
+AddService = WinsocUsbHost, 0x00000002, Usb_Service
+
+[Usb_Service]
+DisplayName   = %DeviceDesc%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+Dependencies  = ucx01000
+ServiceBinary = %13%\WinsocUsbHost.sys
+
+[Usb_Inst.NT.Wdf]
+KmdfService = WinsocUsbHost, Usb_WdfSect
+
+[Usb_WdfSect]
+KmdfLibraryVersion = 1.15
+
+[Strings]
+ProviderName = "WINSOC"
+DiskName     = "WINSOC Drivers"
+DeviceDesc   = "WINSOC controlador USB (Unisoc T618)"

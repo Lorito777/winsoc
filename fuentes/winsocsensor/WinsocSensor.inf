@@ -1,0 +1,64 @@
+; WINSOC - WinsocSensor: el sensor de movimiento (Bosch BMI320) como acelerometro HID. Windows gira la pantalla solo
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = HIDClass
+ClassGuid   = {745a17a0-74d3-11d0-b6fe-00a0c90f57da}
+Provider    = %ProviderName%
+CatalogFile = WinsocSensor.cat
+DriverVer   = 12/29/2026,1.0.2.3
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+WinsocSensor.sys = 1
+
+[Manufacturer]
+%ProviderName% = Winsoc, NTARM64
+
+[Winsoc.NTARM64]
+%DeviceDesc% = Sensor_Inst, root\WinsocSensor
+
+[Sensor_Inst.NT]
+CopyFiles = @WinsocSensor.sys
+
+[Sensor_Inst.NT.HW]
+AddReg = Sensor_Filter
+
+[Sensor_Filter]
+HKR,,"LowerFilters",0x00010000,"WinsocSensor"
+
+[Sensor_Inst.NT.Services]
+AddService = WinsocSensor,, Sensor_Service
+AddService = mshidkmdf, 0x00000002, mshidkmdf_Service
+
+[Sensor_Service]
+DisplayName   = %DeviceDesc%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %13%\WinsocSensor.sys
+
+[mshidkmdf_Service]
+DisplayName    = %MsHidDesc%
+ServiceType    = 1
+StartType      = 3
+ErrorControl   = 1
+LoadOrderGroup = Base
+ServiceBinary  = %12%\mshidkmdf.sys
+
+[Sensor_Inst.NT.Wdf]
+KmdfService = WinsocSensor, Sensor_WdfSect
+
+[Sensor_WdfSect]
+KmdfLibraryVersion = 1.15
+
+[Strings]
+ProviderName = "WINSOC"
+DiskName     = "WINSOC Drivers"
+DeviceDesc   = "WINSOC sensor de movimiento (Bosch BMI320)"
+MsHidDesc    = "Pass-through HID to KMDF Filter Driver"

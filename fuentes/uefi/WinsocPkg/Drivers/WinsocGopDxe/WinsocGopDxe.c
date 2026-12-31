@@ -18,6 +18,7 @@
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
+#include <WinsocIdioma.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiDriverEntryPoint.h>
@@ -25,6 +26,10 @@
 #include <Library/DevicePathLib.h>
 #include <Library/PrintLib.h>
 #include <WinsocScreen.h>
+#include <Library/PcdLib.h>
+#include <Library/IoLib.h>
+#include <Library/CacheMaintenanceLib.h>
+#include <WinsocVentanaQemu.h>
 
 #define SCALE   2
 #define GOP_W   (WSC_L_W / SCALE)   // 960
@@ -72,6 +77,11 @@ Flush (
   UINTN            Lx, Ly, Px, P;
   UINT32           C;
 
+  if (FixedPcdGetBool (PcdWinsocQemu) && (*(volatile UINT32 *)0x9E9FFFE8UL != 2)) {      // emulador: el menu se ve derecho, sin tener que voltear el PC
+    VentanaQemu ((UINTN)mShadow, GOP_W, GOP_H);
+    *(volatile UINT32 *)0x9E9FFFE8UL = 2;
+  }
+
   // Recorremos en el orden de la memoria fisica: cada columna logica de
   // pixeles fisicos (Px) es una fila del panel.
   for (Lx = X0; Lx < X0 + W; Lx++) {
@@ -95,7 +105,7 @@ MuteDebugConsole (
   WINSOC_CONSOLE_STATE  *S = (WINSOC_CONSOLE_STATE *)(UINTN)WSC_STATE_ADDR;
 
   if (!S->Muted) {
-    DEBUG ((DEBUG_INFO, "\x01[WINSOC]\x05 Entregando la pantalla a la consola de UEFI...\n"));
+    DEBUG ((DEBUG_INFO, IDI ("\x01[WINSOC]\x05 Entregando la pantalla a la consola de UEFI...\n", "\x01[WINSOC]\x05 Handing the screen to the UEFI console...\n")));
     S->Muted = 1;
   }
 }
@@ -140,6 +150,7 @@ GopSetMode (
 
   MuteDebugConsole ();
   mMode.Mode = ModeNumber;
+  if (FixedPcdGetBool (PcdWinsocQemu) && (ModeNumber == 1)) VentanaQemu (WSC_FB_BASE, WSC_FB_W, WSC_FB_H);
   CopyMem (&mInfo, &mModes[ModeNumber], sizeof (mInfo));
   if (ModeNumber == 1) {
     mMode.FrameBufferBase = WSC_FB_BASE;
@@ -467,6 +478,6 @@ WinsocGopEntry (
     EfiCreateEventReadyToBootEx (TPL_CALLBACK, OnReadyToBoot, NULL, &Ev);
   }
 
-  DEBUG ((DEBUG_INFO, "\x01[WINSOC]\x05 Pantalla para UEFI: %dx%d acostada ............. %a\n", GOP_W, GOP_H, EFI_ERROR (Status) ? "\x03" "ERROR" : "\x02" "OK"));
+  DEBUG ((DEBUG_INFO, IDI ("\x01[WINSOC]\x05 Pantalla para UEFI: %dx%d acostada ............. %a\n", "\x01[WINSOC]\x05 UEFI screen: %dx%d landscape ................... %a\n"), GOP_W, GOP_H, EFI_ERROR (Status) ? "\x03" "ERROR" : "\x02" "OK"));
   return Status;
 }

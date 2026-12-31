@@ -82,9 +82,10 @@ static int MbEscribe(MB_CTX c, unsigned Area, unsigned Mask, unsigned Val)      
 static unsigned MbCod(int X10) { return (unsigned)(X10 / 10) | ((unsigned)(X10 % 10) << 8); }
 static void MbGuarda(MB_CTX c, MEDIDOR *m, int Real)
 {
-    int ok = MbEscribe(c, MB_AREA1, 0xFFFF, MB_MARCA | MbCod(Real));
-    ok &= MbEscribe(c, MB_AREA0, 0x0FFF, MbCod(m->Pant));
-    if (!ok) m->LibretaMal++;
+    int k, ok = 0;
+    for (k = 0; k < 4 && !ok; k++) { if (k) MB_US(1000); ok = MbEscribe(c, MB_AREA1, 0xFFFF, MB_MARCA | MbCod(Real)); }          // esos registros a veces no toman al primer intento
+    if (ok) for (ok = 0, k = 0; k < 4 && !ok; k++) { if (k) MB_US(1000); ok = MbEscribe(c, MB_AREA0, 0x0FFF, MbCod(m->Pant)); }
+    m->LibretaMal = ok ? 0 : m->LibretaMal + 1;                       // seguidas: una que falle y luego entre no es una falla
     m->Guardado = Real;
 }
 static int MbLibreta(MB_CTX c)                                        // % * 10, o -1 si no hay nada nuestro
@@ -103,12 +104,21 @@ static void MbBase(MB_CTX c, MEDIDOR *m, long long Q)                 // volver 
     m->Espera = 12;
 }
 static int MbAbs(int a) { return a < 0 ? -a : a; }
+// 30-dic: recien sacada de la carga rapida el voltaje queda inflado un buen rato (48 por ciento parecia 68). Si la libreta y el contador del chip,
+// que se guardan aparte, dicen lo mismo, el PMIC nunca se quedo sin corriente: se les cree mucho mas que al voltaje.
+static int MbDeAcuerdo(MB_CTX c, MEDIDOR *m, int Lib)
+{
+    unsigned v; long long x;
+    if (!MbContador(c, &v)) return 0;
+    x = (long long)(int)v * 500 / m->Cur1000 * 1000 / MbTotal(m);
+    return x >= 10 && x <= 1000 && MbAbs((int)x - Lib) <= 50;
+}
 static void MbInicio(MB_CTX c, MEDIDOR *m, int Mv, int Ma, int T10)
 {
     int vivo = MbOcvPct(MbReposo(m, Mv, Ma, T10)), lib = MbLibreta(c), p = vivo; unsigned v, q;
     m->Fuente = 4;
     // la libreta vale si el voltaje no la contradice por mas de 130 mV (en % no sirve comparar: en la parte plana 15 mV son 5 %)
-    if (lib >= 0 && MbAbs(MbReposo(m, Mv, Ma, T10) - MbPctOcv(lib)) <= 130) {
+    if (lib >= 0 && MbAbs(MbReposo(m, Mv, Ma, T10) - MbPctOcv(lib)) <= (MbDeAcuerdo(c, m, lib) ? 300 : 130)) {
         p = lib; m->Fuente = 1;
         if (MbContador(c, &v)) {                                      // el contador incluye lo que se gasto o cargo sin nosotros (taller, Odin)
             long long x = (long long)(int)v * 500 / m->Cur1000 * 1000 / MbTotal(m);

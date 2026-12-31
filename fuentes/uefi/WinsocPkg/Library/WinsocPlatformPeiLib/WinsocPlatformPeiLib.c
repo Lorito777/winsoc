@@ -11,6 +11,7 @@
 #include <PiPei.h>
 #include <Library/ArmLib.h>
 #include <Library/DebugLib.h>
+#include <WinsocIdioma.h>
 #include <Library/BaseLib.h>
 #include <Library/HobLib.h>
 #include <Library/IoLib.h>
@@ -103,9 +104,9 @@ DisablePmicWatchdog (
   Ok = Ok && AdiWrite (WDT_LOCK, (~WDT_UNLOCK_KEY) & 0xFFFF);
 
   if (Ok) {
-    DEBUG ((DEBUG_INFO, "\x01[WINSOC]\x05 Watchdog del PMIC (CTRL era 0x%04x) apagado ........ \x02OK\n", Ctrl));
+    DEBUG ((DEBUG_INFO, IDI ("\x01[WINSOC]\x05 Watchdog del PMIC (CTRL era 0x%04x) apagado ........ \x02OK\n", "\x01[WINSOC]\x05 PMIC watchdog (CTRL was 0x%04x) turned off ......... \x02OK\n"), Ctrl));
   } else {
-    DEBUG ((DEBUG_ERROR, "\x01[WINSOC]\x05 Watchdog del PMIC ........... \x03no responde (se reiniciara en ~4 min)\n"));
+    DEBUG ((DEBUG_ERROR, IDI ("\x01[WINSOC]\x05 Watchdog del PMIC ........... \x03no responde (se reiniciara en ~4 min)\n", "\x01[WINSOC]\x05 PMIC watchdog ............... \x03no answer (it will restart in ~4 min)\n")));
   }
 }
 
@@ -177,8 +178,8 @@ PlatformPeim (
   El   = (El >> 2) & 3;
   Midr = ArmReadMidr ();
 
-  DEBUG ((DEBUG_INFO, "\x01[WINSOC]\x05 CPU: MIDR 0x%08lx, MPIDR 0x%08lx, nivel \x04" "EL%d\x05\n", (UINT64)Midr, (UINT64)ArmReadMpidr (), El));
-  DEBUG ((DEBUG_INFO, "\x01[WINSOC]\x05 Reloj del sistema: %d Hz\n", ArmReadCntFrq ()));
+  DEBUG ((DEBUG_INFO, IDI ("\x01[WINSOC]\x05 CPU: MIDR 0x%08lx, MPIDR 0x%08lx, nivel \x04" "EL%d\x05\n", "\x01[WINSOC]\x05 CPU: MIDR 0x%08lx, MPIDR 0x%08lx, level \x04" "EL%d\x05\n"), (UINT64)Midr, (UINT64)ArmReadMpidr (), El));
+  DEBUG ((DEBUG_INFO, IDI ("\x01[WINSOC]\x05 Reloj del sistema: %d Hz\n", "\x01[WINSOC]\x05 System clock: %d Hz\n"), ArmReadCntFrq ()));
   if (!FixedPcdGetBool (PcdWinsocQemu)) {
     DisablePmicWatchdog ();
     SaveLcdName ();

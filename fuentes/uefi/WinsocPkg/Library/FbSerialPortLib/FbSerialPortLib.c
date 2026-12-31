@@ -23,7 +23,7 @@
 #define ROWS    (WSC_L_H / CELL_H)      // 31
 
 STATIC CONST CHAR8  mBanner[] =
-  "\x01WINSOC UEFI 1.1\x05   Samsung Galaxy Tab A8 (SM-X200)  -  Unisoc T618\n"
+  "\x01WINSOC UEFI 1.2\x05   Samsung Galaxy Tab A8 (SM-X200)  -  Unisoc T618\n"
   "\x01===============\n";
 
 UINTN

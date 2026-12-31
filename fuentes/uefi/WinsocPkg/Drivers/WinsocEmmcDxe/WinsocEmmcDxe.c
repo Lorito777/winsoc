@@ -19,6 +19,7 @@
 #include <Library/BaseMemoryLib.h>
 #include <Library/CacheMaintenanceLib.h>
 #include <Library/DebugLib.h>
+#include <WinsocIdioma.h>
 #include <Library/IoLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/TimerLib.h>
@@ -197,7 +198,7 @@ SendCmd (
 
   Status = WaitInt (INT_CMD_END, 1000000, &S);
   if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "\x01[WINSOC]\x05 eMMC CMD%d fallo: %r (INT=0x%08x)\n", Cmd, Status, S));
+    DEBUG ((DEBUG_ERROR, IDI ("\x01[WINSOC]\x05 eMMC CMD%d fallo: %r (INT=0x%08x)\n", "\x01[WINSOC]\x05 eMMC CMD%d failed: %r (INT=0x%08x)\n"), Cmd, Status, S));
     ResetCmdDat ();
     return Status;
   }
@@ -278,7 +279,7 @@ ReadBlocksRaw (
   Status = WaitInt (INT_TRAN_END, 2000000, &S);
   WR32 (R_INT_STS, 0xFFFFFFFF);
   if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "\x01[WINSOC]\x05 eMMC lectura CMD%d arg 0x%x x%d fallo: %r (INT=0x%08x)\n", Cmd, Arg, Blocks, Status, S));
+    DEBUG ((DEBUG_ERROR, IDI ("\x01[WINSOC]\x05 eMMC lectura CMD%d arg 0x%x x%d fallo: %r (INT=0x%08x)\n", "\x01[WINSOC]\x05 eMMC read CMD%d arg 0x%x x%d failed: %r (INT=0x%08x)\n"), Cmd, Arg, Blocks, Status, S));
     ResetCmdDat ();
     return Status;
   }
@@ -437,12 +438,12 @@ WinsocEmmcEntry (
 
   // CMD13: ¿la eMMC responde?  (RCA = 1, como en Linux/u-boot)
   Status = SendCmd (13, 1U << 16, RSP_R1, &Resp);
-  DEBUG ((DEBUG_INFO, "\x01[WINSOC]\x05 eMMC CMD13 estado: %r 0x%08x\n", Status, Resp));
+  DEBUG ((DEBUG_INFO, IDI ("\x01[WINSOC]\x05 eMMC CMD13 estado: %r 0x%08x\n", "\x01[WINSOC]\x05 eMMC CMD13 status: %r 0x%08x\n"), Status, Resp));
 
   // EXT_CSD: capacidad
   Status = ReadBlocksRaw (8, 0, 1);
   if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "\x01[WINSOC]\x05 eMMC ............................................ \x03NO RESPONDE\n"));
+    DEBUG ((DEBUG_ERROR, IDI ("\x01[WINSOC]\x05 eMMC ............................................ \x03NO RESPONDE\n", "\x01[WINSOC]\x05 eMMC ............................................ \x03NO ANSWER\n")));
     return EFI_DEVICE_ERROR;
   }
 
@@ -460,7 +461,7 @@ WinsocEmmcEntry (
   // que parte se accede; no borra ni escribe datos.
   if ((mBounce[179] & 7) != 0) {
     Status = SendCmd (6, (3U << 24) | (179U << 16) | ((UINT32)(mBounce[179] & ~7) << 8), RSP_R1B, NULL);
-    DEBUG ((DEBUG_INFO, "\x01[WINSOC]\x05 eMMC: cambio al area de usuario: %r\n", Status));
+    DEBUG ((DEBUG_INFO, IDI ("\x01[WINSOC]\x05 eMMC: cambio al area de usuario: %r\n", "\x01[WINSOC]\x05 eMMC: switched to the user area: %r\n"), Status));
   }
 
   // ¿Tiene tabla GPT?

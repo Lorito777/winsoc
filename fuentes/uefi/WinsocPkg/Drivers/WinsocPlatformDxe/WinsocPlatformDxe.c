@@ -13,6 +13,7 @@
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
+#include <WinsocIdioma.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PcdLib.h>
 #include <Library/UefiBootServicesTableLib.h>
@@ -30,6 +31,7 @@
 #include <IndustryStandard/Acpi63.h>
 #include <Guid/Acpi.h>
 #include <Guid/EventGroup.h>
+#include <Guid/GlobalVariable.h>
 
 STATIC EFI_SMBIOS_PROTOCOL  *mSmbios;
 
@@ -348,7 +350,7 @@ CoreCheckIn (
   for (I = 1; I < CPU_COUNT; I++) {
     Page = (volatile UINT8 *)(UINTN)(CHECKIN_BASE + I * 0x100);
     if (FindRedist (CPU_MPIDR (I)) == 0) {
-      DEBUG ((DEBUG_INFO, "\x01[WINSOC]\x05 Nucleo %d: sin redistribuidor GIC ........................ \x03" "FALLA\n", I));
+      DEBUG ((DEBUG_INFO, IDI ("\x01[WINSOC]\x05 Nucleo %d: sin redistribuidor GIC ........................ \x03" "FALLA\n", "\x01[WINSOC]\x05 Core %d: no GIC redistributor ........................ \x03" "FAILED\n"), I));
       continue;
     }
 
@@ -372,14 +374,14 @@ CoreCheckIn (
       mCoresOk++;
       DEBUG ((
         DEBUG_INFO,
-        "\x01[WINSOC]\x05 Nucleo %d: MPIDR 0x%08lx  %a  EL%d  encendio y se apago ..... \x02OK\n",
+        IDI ("\x01[WINSOC]\x05 Nucleo %d: MPIDR 0x%08lx  %a  EL%d  encendio y se apago ..... \x02OK\n", "\x01[WINSOC]\x05 Core %d: MPIDR 0x%08lx  %a  EL%d  turned on and off ..... \x02OK\n"),
         I,
         *(volatile UINT64 *)(Page + 0x00),
-        ((*(volatile UINT64 *)(Page + 0x08) >> 4 & 0xFFF) == 0xD0A) ? "Cortex-A75 (rapido) " : "Cortex-A55 (ahorro) ",
+        ((*(volatile UINT64 *)(Page + 0x08) >> 4 & 0xFFF) == 0xD0A) ? IDI ("Cortex-A75 (rapido) ", "Cortex-A75 (fast)   ") : IDI ("Cortex-A55 (ahorro) ", "Cortex-A55 (saving) "),
         (UINT32)((*(volatile UINT64 *)(Page + 0x10) >> 2) & 3)
         ));
     } else {
-      DEBUG ((DEBUG_INFO, "\x01[WINSOC]\x05 Nucleo %d (MPIDR 0x%lx): CPU_ON %ld, estado %ld ........... \x03" "FALLA\n", I, CPU_MPIDR (I), Ret, Aff));
+      DEBUG ((DEBUG_INFO, IDI ("\x01[WINSOC]\x05 Nucleo %d (MPIDR 0x%lx): CPU_ON %ld, estado %ld ........... \x03" "FALLA\n", "\x01[WINSOC]\x05 Core %d (MPIDR 0x%lx): CPU_ON %ld, state %ld ........... \x03" "FAILED\n"), I, CPU_MPIDR (I), Ret, Aff));
     }
   }
 }
@@ -412,7 +414,7 @@ Check (
     mFails++;
   }
 
-  DEBUG ((DEBUG_INFO, "\x01[DIAG]\x05 %-46a %a%a\x05  %a\n", What, Ok ? "\x02" : "\x03", Ok ? "OK   " : "FALLA", Detail));
+  DEBUG ((DEBUG_INFO, "\x01[DIAG]\x05 %-46a %a%a\x05  %a\n", What, Ok ? "\x02" : "\x03", Ok ? "OK   " : IDI ("FALLA", "FAIL "), Detail));
 }
 
 #define SYSREG(r)  ({ UINT64 _v; __asm__ volatile ("mrs %0, " #r : "=r" (_v)); _v; })
@@ -431,18 +433,18 @@ CpuChecks (
   CHAR8   Buf[64];
 
   AsciiSPrint (Buf, sizeof (Buf), "EL%d", El);
-  Check ("CPU arranca en EL2 (hipervisor disponible)", El == 2, Buf);
-  Check ("Atomicas LSE (ARMv8.1, Win11 24H2+)", ((Isar0 >> 20) & 0xF) >= 2, "");
-  Check ("Cifrado por hardware (CRC32 / AES / SHA)", (((Isar0 >> 16) & 0xF) >= 1) && (((Isar0 >> 4) & 0xF) >= 1) && (((Isar0 >> 8) & 0xF) >= 1) && (((Isar0 >> 12) & 0xF) >= 1), "");
-  Check ("Coma flotante y NEON", (((Pfr0 >> 16) & 0xF) != 0xF) && (((Pfr0 >> 20) & 0xF) != 0xF), "");
-  Check ("GICv3 por registros de sistema", ((Pfr0 >> 24) & 0xF) >= 1, "");
-  Check ("EL3 presente (firmware seguro, PSCI)", ((Pfr0 >> 12) & 0xF) >= 1, "");
+  Check (IDI ("CPU arranca en EL2 (hipervisor disponible)", "CPU starts in EL2 (hypervisor available)"), El == 2, Buf);
+  Check (IDI ("Atomicas LSE (ARMv8.1, Win11 24H2+)", "LSE atomics (ARMv8.1, Win11 24H2+)"), ((Isar0 >> 20) & 0xF) >= 2, "");
+  Check (IDI ("Cifrado por hardware (CRC32 / AES / SHA)", "Hardware crypto (CRC32 / AES / SHA)"), (((Isar0 >> 16) & 0xF) >= 1) && (((Isar0 >> 4) & 0xF) >= 1) && (((Isar0 >> 8) & 0xF) >= 1) && (((Isar0 >> 12) & 0xF) >= 1), "");
+  Check (IDI ("Coma flotante y NEON", "Floating point and NEON"), (((Pfr0 >> 16) & 0xF) != 0xF) && (((Pfr0 >> 20) & 0xF) != 0xF), "");
+  Check (IDI ("GICv3 por registros de sistema", "GICv3 through system registers"), ((Pfr0 >> 24) & 0xF) >= 1, "");
+  Check (IDI ("EL3 presente (firmware seguro, PSCI)", "EL3 present (secure firmware, PSCI)"), ((Pfr0 >> 12) & 0xF) >= 1, "");
   AsciiSPrint (Buf, sizeof (Buf), "PARange=%d", Mmfr0 & 0xF);
-  Check ("Direcciones fisicas >= 36 bits", (Mmfr0 & 0xF) >= 1, Buf);
-  Check ("Paginas de 4 KB", ((Mmfr0 >> 28) & 0xF) == 0, "");
-  Check ("VHE (para Hyper-V / VBS)", ((Mmfr1 >> 8) & 0xF) >= 1, "");
+  Check (IDI ("Direcciones fisicas >= 36 bits", "Physical addresses >= 36 bits"), (Mmfr0 & 0xF) >= 1, Buf);
+  Check (IDI ("Paginas de 4 KB", "4 KB pages"), ((Mmfr0 >> 28) & 0xF) == 0, "");
+  Check (IDI ("VHE (para Hyper-V / VBS)", "VHE (for Hyper-V / VBS)"), ((Mmfr1 >> 8) & 0xF) >= 1, "");
   AsciiSPrint (Buf, sizeof (Buf), "%d Hz", (UINT32)SYSREG (cntfrq_el0));
-  Check ("Reloj del sistema (CNTFRQ)", SYSREG (cntfrq_el0) != 0, Buf);
+  Check (IDI ("Reloj del sistema (CNTFRQ)", "System clock (CNTFRQ)"), SYSREG (cntfrq_el0) != 0, Buf);
 }
 
 STATIC
@@ -455,14 +457,14 @@ PsciChecks (
   CHAR8  Buf[64];
 
   AsciiSPrint (Buf, sizeof (Buf), "v%d.%d", (UINT32)(V >> 16), (UINT32)(V & 0xFFFF));
-  Check ("PSCI del firmware seguro", V >= 0x10000, Buf);
-  Check ("PSCI SYSTEM_RESET (se usa el PMIC)", Psci (0x8400000A, 0x84000009, 0, 0) >= 0, "");
-  Check ("PSCI CPU_SUSPEND (reposo de nucleos)", Psci (0x8400000A, 0xC4000001, 0, 0) >= 0, "");
-  Check ("CPU_ON > 4 GB (Samsung lo rechaza)", TRUE, "lo traduce el mini-hipervisor");
-  AsciiSPrint (Buf, sizeof (Buf), "%d de %d", mCoresOk, CPU_COUNT);
-  Check ("Los 8 nucleos encienden y se apagan bien", mCoresOk == CPU_COUNT, Buf);
-  Check ("Mini-hipervisor EL2 instalado", CompareMem ((VOID *)(UINTN)HV_BASE, mHvBlob, sizeof (mHvBlob)) == 0, "Windows correra en EL1");
-  Check ("PSCI AFFINITY_INFO (estado de nucleos)", Psci (0x8400000A, 0xC4000004, 0, 0) >= 0, "");
+  Check (IDI ("PSCI del firmware seguro", "Secure firmware PSCI"), V >= 0x10000, Buf);
+  Check (IDI ("PSCI SYSTEM_RESET (se usa el PMIC)", "PSCI SYSTEM_RESET (the PMIC is used)"), Psci (0x8400000A, 0x84000009, 0, 0) >= 0, "");
+  Check (IDI ("PSCI CPU_SUSPEND (reposo de nucleos)", "PSCI CPU_SUSPEND (core idle)"), Psci (0x8400000A, 0xC4000001, 0, 0) >= 0, "");
+  Check (IDI ("CPU_ON > 4 GB (Samsung lo rechaza)", "CPU_ON > 4 GB (Samsung rejects it)"), TRUE, IDI ("lo traduce el mini-hipervisor", "translated by the mini hypervisor"));
+  AsciiSPrint (Buf, sizeof (Buf), IDI ("%d de %d", "%d of %d"), mCoresOk, CPU_COUNT);
+  Check (IDI ("Los 8 nucleos encienden y se apagan bien", "All 8 cores turn on and off fine"), mCoresOk == CPU_COUNT, Buf);
+  Check (IDI ("Mini-hipervisor EL2 instalado", "EL2 mini hypervisor installed"), CompareMem ((VOID *)(UINTN)HV_BASE, mHvBlob, sizeof (mHvBlob)) == 0, IDI ("Windows correra en EL1", "Windows will run in EL1"));
+  Check (IDI ("PSCI AFFINITY_INFO (estado de nucleos)", "PSCI AFFINITY_INFO (core state)"), Psci (0x8400000A, 0xC4000004, 0, 0) >= 0, "");
 }
 
 STATIC
@@ -480,10 +482,10 @@ GicChecks (
     }
   }
 
-  AsciiSPrint (Buf, sizeof (Buf), "%d de %d coinciden con la tabla MADT", Found, CPU_COUNT);
-  Check ("Redistribuidores GIC de los 8 nucleos", Found == CPU_COUNT, Buf);
+  AsciiSPrint (Buf, sizeof (Buf), IDI ("%d de %d coinciden con la tabla MADT", "%d of %d match the MADT table"), Found, CPU_COUNT);
+  Check (IDI ("Redistribuidores GIC de los 8 nucleos", "GIC redistributors of the 8 cores"), Found == CPU_COUNT, Buf);
   AsciiSPrint (Buf, sizeof (Buf), "GICD_TYPER 0x%x", MmioRead32 (GICD_BASE + 4));
-  Check ("Distribuidor GIC responde", TRUE, Buf);
+  Check (IDI ("Distribuidor GIC responde", "GIC distributor answers"), TRUE, Buf);
 }
 
 STATIC
@@ -539,12 +541,12 @@ DiskSpeed (
   FreePool (H);
   if (Removable) {
     if (Ok) {
-      AsciiSPrint (Txt, sizeof (Txt), "%d MB, %d MB/s leyendo", (UINT32)(MultU64x32 (Bio->Media->LastBlock + 1, Bio->Media->BlockSize) >> 20), MBs);
+      AsciiSPrint (Txt, sizeof (Txt), IDI ("%d MB, %d MB/s leyendo", "%d MB, %d MB/s reading"), (UINT32)(MultU64x32 (Bio->Media->LastBlock + 1, Bio->Media->BlockSize) >> 20), MBs);
     } else {
-      AsciiSPrint (Txt, sizeof (Txt), "no hay tarjeta o no contesto");
+      AsciiSPrint (Txt, sizeof (Txt), IDI ("no hay tarjeta o no contesto", "no card, or it did not answer"));
     }
 
-    Check ("MicroSD (solo lectura)", Ok, Txt);
+    Check (IDI ("MicroSD (solo lectura)", "MicroSD (read only)"), Ok, Txt);
     DEBUG ((
       DEBUG_INFO,
       "\x01[DIAG]\x05   SD: CAP %08x %08x  PRES %08x  VER %04x  PWR %02x\n",
@@ -554,8 +556,8 @@ DiskSpeed (
     return;
   }
 
-  AsciiSPrint (Txt, sizeof (Txt), "%d MB/s leyendo", MBs);
-  Check ("Memoria interna (eMMC): lectura con DMA", Ok, Txt);
+  AsciiSPrint (Txt, sizeof (Txt), IDI ("%d MB/s leyendo", "%d MB/s reading"), MBs);
+  Check (IDI ("Memoria interna (eMMC): lectura con DMA", "Internal storage (eMMC): DMA read"), Ok, Txt);
 }
 
 STATIC
@@ -574,7 +576,7 @@ AcpiChecks (
 
   EfiGetSystemConfigurationTable (&gEfiAcpiTableGuid, (VOID **)&Rsdp);
   if (Rsdp == NULL) {
-    Check ("Tablas ACPI instaladas", FALSE, "no hay RSDP");
+    Check (IDI ("Tablas ACPI instaladas", "ACPI tables installed"), FALSE, IDI ("no hay RSDP", "no RSDP"));
     return;
   }
 
@@ -601,10 +603,10 @@ AcpiChecks (
     }
   }
 
-  Check ("ACPI: FADT (ficha principal)", Have[0], "");
-  Check ("ACPI: MADT (nucleos + controlador GIC)", Have[1], "");
-  Check ("ACPI: GTDT (temporizadores)", Have[2], "");
-  Check ("ACPI: DSDT (dispositivos)", Have[3], "");
+  Check (IDI ("ACPI: FADT (ficha principal)", "ACPI: FADT (main table)"), Have[0], "");
+  Check (IDI ("ACPI: MADT (nucleos + controlador GIC)", "ACPI: MADT (cores + GIC controller)"), Have[1], "");
+  Check (IDI ("ACPI: GTDT (temporizadores)", "ACPI: GTDT (timers)"), Have[2], "");
+  Check (IDI ("ACPI: DSDT (dispositivos)", "ACPI: DSDT (devices)"), Have[3], "");
 }
 
 // ---- Tactil (Himax HX83102E por SPI2) -----------------------------------
@@ -693,21 +695,21 @@ STATIC VOID TouchFocaltech (BOOLEAN Interactive)
   UINT64     T0, Hz, Seen = 0, Malas = 0;
   HX_POINTS  P;
 
-  DEBUG ((DEBUG_INFO, "\x01[TACTIL]\x05 Panel: %a (Focaltech)\n", (CONST CHAR8 *)WSC_LCDNAME_ADDR));
+  DEBUG ((DEBUG_INFO, IDI ("\x01[TACTIL]\x05 Panel: %a (Focaltech)\n", "\x01[TOUCH]\x05 Panel: %a (Focaltech)\n"), (CONST CHAR8 *)WSC_LCDNAME_ADDR));
   for (Pn = 0; Pn < 4; Pn++) MmioAnd32 (0x32450254 + Pn * 4, ~(UINT32)(BIT4 | BIT5));       // pines del SPI2 en funcion 1
   Fw = LeeArchivo (L"\\WINSOC\\himax.bin", SIZE_256KB, &FwLen);
   AsciiSPrint (Buf, sizeof (Buf), "%d bytes", (UINT32)FwLen);
-  Check ("Firmware del tactil en la particion de sistema", Fw != NULL, Buf);
+  Check (IDI ("Firmware del tactil en la particion de sistema", "Touch firmware on the system partition"), Fw != NULL, Buf);
   if (Fw == NULL) return;
   FtSpiInit ();
   R = FtLoadFirmware (Fw, (UINT32)FwLen);
   FreePool (Fw);
   if (R == 0) { FtLee (0xA3, &V[0], 1); FtLee (0x9F, &V[1], 1); FtLee (0xA6, &V[2], 1); }
-  AsciiSPrint (Buf, sizeof (Buf), "paso %d, chip %02x%02x, version %02x, estado %02x", -R, V[0], V[1], V[2], mFtRx[3]);
-  Check ("Tactil Focaltech con su firmware corriendo", R == 0, Buf);
+  AsciiSPrint (Buf, sizeof (Buf), IDI ("paso %d, chip %02x%02x, version %02x, estado %02x", "step %d, chip %02x%02x, version %02x, state %02x"), -R, V[0], V[1], V[2], mFtRx[3]);
+  Check (IDI ("Tactil Focaltech con su firmware corriendo", "Focaltech touch running its firmware"), R == 0, Buf);
   if (R != 0 || !Interactive) return;
 
-  DEBUG ((DEBUG_INFO, "\x04[TACTIL] Toca la pantalla: 12 segundos de prueba (puntos verdes)\x05\n"));
+  DEBUG ((DEBUG_INFO, IDI ("\x04[TACTIL] Toca la pantalla: 12 segundos de prueba (puntos verdes)\x05\n", "\x04[TOUCH] Touch the screen: 12 second test (green dots)\x05\n")));
   Hz = SYSREG (cntfrq_el0);
   T0 = SYSREG (cntvct_el0);
   while (SYSREG (cntvct_el0) - T0 < 12 * Hz) {
@@ -717,8 +719,8 @@ STATIC VOID TouchFocaltech (BOOLEAN Interactive)
     }
     MicroSecondDelay (8000);
   }
-  AsciiSPrint (Buf, sizeof (Buf), "%ld lecturas con dedo, %ld malas", Seen, Malas);
-  Check ("Tactil reporta toques", Seen > 0, Buf);
+  AsciiSPrint (Buf, sizeof (Buf), IDI ("%ld lecturas con dedo, %ld malas", "%ld reads with a finger, %ld bad"), Seen, Malas);
+  Check (IDI ("Tactil reporta toques", "Touch reports your finger"), Seen > 0, Buf);
 }
 
 STATIC
@@ -745,13 +747,13 @@ TouchChecks (
     UINTN  Pn;
     DEBUG ((
       DEBUG_INFO,
-      "\x01[TACTIL]\x05 pines %08x %08x %08x %08x | misc %08x %08x %08x %08x\n",
+      IDI ("\x01[TACTIL]\x05 pines %08x %08x %08x %08x | misc %08x %08x %08x %08x\n", "\x01[TOUCH]\x05 pins %08x %08x %08x %08x | misc %08x %08x %08x %08x\n"),
       MmioRead32 (0x32450254), MmioRead32 (0x32450258), MmioRead32 (0x3245025C), MmioRead32 (0x32450260),
       MmioRead32 (0x32450654), MmioRead32 (0x32450658), MmioRead32 (0x3245065C), MmioRead32 (0x32450660)
       ));
     DEBUG ((
       DEBUG_INFO,
-      "\x01[TACTIL]\x05 APB_EB %08x  clk %08x  GPIO145 dir %d val %d (SPI2 aun apagado)\n",
+      IDI ("\x01[TACTIL]\x05 APB_EB %08x  clk %08x  GPIO145 dir %d val %d (SPI2 aun apagado)\n", "\x01[TOUCH]\x05 APB_EB %08x  clk %08x  GPIO145 dir %d val %d (SPI2 still off)\n"),
       MmioRead32 (0x71000000), MmioRead32 (0x20200050),
       (MmioRead32 (TC_GPIO + TC_RST_BANK + 0x08) & TC_RST_BIT) ? 1 : 0,
       (MmioRead32 (TC_GPIO + TC_RST_BANK) & TC_RST_BIT) ? 1 : 0
@@ -775,12 +777,12 @@ TouchChecks (
   }
 
   HxRegRead (0x900000A8, St, 4);
-  AsciiSPrint (Buf, sizeof (Buf), "ID %06x / %06x, estado 0x%02x", Id, Id2, St[0]);
-  DEBUG ((DEBUG_INFO, "\x01[TACTIL]\x05 Panel: %a\n", (CONST CHAR8 *)WSC_LCDNAME_ADDR));
-  DEBUG ((DEBUG_INFO, "\x01[TACTIL]\x05 SPI ctl0 %08x ctl1 %08x clkd %08x raw %08x sts2 %08x\n",
+  AsciiSPrint (Buf, sizeof (Buf), IDI ("ID %06x / %06x, estado 0x%02x", "ID %06x / %06x, state 0x%02x"), Id, Id2, St[0]);
+  DEBUG ((DEBUG_INFO, IDI ("\x01[TACTIL]\x05 Panel: %a\n", "\x01[TOUCH]\x05 Panel: %a\n"), (CONST CHAR8 *)WSC_LCDNAME_ADDR));
+  DEBUG ((DEBUG_INFO, IDI ("\x01[TACTIL]\x05 SPI ctl0 %08x ctl1 %08x clkd %08x raw %08x sts2 %08x\n", "\x01[TOUCH]\x05 SPI ctl0 %08x ctl1 %08x clkd %08x raw %08x sts2 %08x\n"),
     MmioRead32 (TC_SPI2_PHYS + SPI_CTL0), MmioRead32 (TC_SPI2_PHYS + SPI_CTL1), MmioRead32 (TC_SPI2_PHYS + SPI_CLKD),
     MmioRead32 (TC_SPI2_PHYS + SPI_INT_RAW), MmioRead32 (TC_SPI2_PHYS + SPI_STS2)));
-  Check ("Tactil Himax responde por SPI2", ((Id >> 8) == 0x8310) || ((Id2 >> 8) == 0x8310), Buf);
+  Check (IDI ("Tactil Himax responde por SPI2", "Himax touch answers on SPI2"), ((Id >> 8) == 0x8310) || ((Id2 >> 8) == 0x8310), Buf);
   if (((Id >> 8) != 0x8310) && ((Id2 >> 8) != 0x8310)) {
     return;
   }
@@ -797,15 +799,15 @@ TouchChecks (
 
     Fw = LeeArchivo (L"\\WINSOC\\himax.bin", SIZE_256KB, &FwLen);
     AsciiSPrint (Buf, sizeof (Buf), "%d bytes", (UINT32)FwLen);
-    Check ("Firmware del tactil en la particion de sistema", FwLen == SIZE_128KB, Buf);
+    Check (IDI ("Firmware del tactil en la particion de sistema", "Touch firmware on the system partition"), FwLen == SIZE_128KB, Buf);
     if (FwLen != SIZE_128KB) {
       return;
     }
 
     R = HxLoadFirmware (Fw, (UINT32)FwLen);
     FreePool (Fw);
-    AsciiSPrint (Buf, sizeof (Buf), R == 0 ? "firmware %d KB cargado" : "fallo en el paso %d", R == 0 ? (INTN)(FwLen / 1024) : -R);
-    Check ("Firmware del tactil cargado y corriendo", R == 0, Buf);
+    AsciiSPrint (Buf, sizeof (Buf), R == 0 ? IDI ("firmware %d KB cargado", "%d KB firmware loaded") : IDI ("fallo en el paso %d", "failed at step %d"), R == 0 ? (INTN)(FwLen / 1024) : -R);
+    Check (IDI ("Firmware del tactil cargado y corriendo", "Touch firmware loaded and running"), R == 0, Buf);
     if (R != 0) {
       return;
     }
@@ -814,7 +816,7 @@ TouchChecks (
       return;            // arranque rapido: el firmware ya quedo cargado, basta
     }
 
-    DEBUG ((DEBUG_INFO, "\x04[TACTIL] Toca la pantalla: 12 segundos de prueba (puntos verdes)\x05\n"));
+    DEBUG ((DEBUG_INFO, IDI ("\x04[TACTIL] Toca la pantalla: 12 segundos de prueba (puntos verdes)\x05\n", "\x04[TOUCH] Touch the screen: 12 second test (green dots)\x05\n")));
     Hz = SYSREG (cntfrq_el0);
     T0 = SYSREG (cntvct_el0);
     while (SYSREG (cntvct_el0) - T0 < 12 * Hz) {
@@ -828,8 +830,8 @@ TouchChecks (
       MicroSecondDelay (8000);
     }
 
-    AsciiSPrint (Buf, sizeof (Buf), "%ld lecturas con dedo", Seen);
-    Check ("Tactil reporta toques", Seen > 0, Buf);
+    AsciiSPrint (Buf, sizeof (Buf), IDI ("%ld lecturas con dedo", "%ld reads with a finger"), Seen);
+    Check (IDI ("Tactil reporta toques", "Touch reports your finger"), Seen > 0, Buf);
   }
 }
 
@@ -841,6 +843,7 @@ TouchChecks (
 // el watchdog del PMIC.  El bootloader de Samsung lee esa nota y arranca recovery.
 // ======================================================================
 #include "WinsocFont8x14.h"
+#include <WinsocVentanaQemu.h>
 
 #define MENU_FB(x, y)   (*(volatile UINT32 *)(UINTN)(0x9E000000UL + ((UINTN)(y) * 1200 + (x)) * 4))
 
@@ -903,9 +906,8 @@ STATIC VOID GpuRelojes (VOID)
 // v12: CARGAR SIN PRENDER WINDOWS. Si la tablet prendio sola por el cable: porcentaje en pantalla 10 s y luego
 // pantalla apagada (brillo 0). Boton Power corto = ver el porcentaje; mantenerlo 2 s = prender Windows.
 // Al desconectar el cable se apaga.
-// La corriente, el voltaje, el temporizador y la proteccion del cargador quedan como los dejo el bootloader de Samsung.
+// v1.2: carga rapida por USB PD (9 V) y la misma corriente que en Windows; antes quedaba en lo que dejara el bootloader (~2 W).
 // v13: lee la temperatura de la bateria (igual que WinsocBateria.sys) y PAUSA la carga a 50 C o mas y a 0 C o menos.
-// Lo unico que se escribe en el cargador SGM4154x es ese interruptor (REG01 bit 4).
 // ======================================================================
 #include "temp_bateria.h"
 #define WSC_CARGA_ADDR   0x9E9FFFF0UL
@@ -942,11 +944,12 @@ STATIC VOID CgCalibra (VOID)                          // misma cuenta que Winsoc
 }
 STATIC INT32 mCgA1000 = 3332, mCgA100 = 320, mCgZona = TB_NORMAL, mCgT = 0, mCgTFallas = 0;
 STATIC BOOLEAN mCgHayT = FALSE;
+STATIC UINT32 mPdCal[3], mRapEst = 0, mRapMv = 0, mRapListo = 0, mRapVeces = 0, mRapBaja = 0, mRapTibia = 0; STATIC BOOLEAN mRapCalor = FALSE; STATIC UINT64 mRapDesde = 0;   // v1.2: carga rapida. Est: 0 = 5 V, 2 = 9 V
 STATIC BOOLEAN CgBateria (INT32 *Pct, INT32 *Mv, INT32 *Ma)
 {
   STATIC UINT64 T0 = 0;
   UINT32 V, C; UINT64 T, Ms;
-  if (FixedPcdGetBool (PcdWinsocQemu)) { *Pct = 47; *Mv = 3900; *Ma = 480; return TRUE; }
+  if (FixedPcdGetBool (PcdWinsocQemu)) { STATIC INT32 F = 0; F++; *Pct = 47 + F / 5; *Mv = mRapEst == 2 ? 4080 : 3900; *Ma = mRapEst == 2 ? 2100 : 480; return TRUE; }     // emulador: numeros inventados
   if (!CgRd (0xC20, &V) || !CgRd (0xC2C, &C)) return FALSE;
   *Mv = ((INT32)V * 1000 + mCgVol / 2) / mCgVol; *Ma = ((INT32)C - 8192) * 1000 / mCgCur;
   if (*Mv < 2500 || *Mv > 4600) return FALSE;
@@ -1017,6 +1020,16 @@ STATIC VOID CgTempCalibra (VOID)                      // eFuse del PMIC, bloque 
     CgBits (0x310, BIT2);
   }
   TbCalibra (Ok, V, &mCgA1000, &mCgA100);
+  { STATIC CONST UINT32 B[3] = { 3, 1, 15 }; UINT32 K;                       // calibracion del bloque PD, como WinsocBateria.sys
+    for (K = 0; K < 3; K++) {
+      mPdCal[K] = 0;
+      for (T = 0; T < 3000 && !(CgRd (0x314, &V) && (V & BIT2)); T++) MicroSecondDelay (10);
+      if (!(V & BIT2)) continue;
+      CgWr (0x30C, B[K]); CgBits (0x310, BIT1);
+      for (T = 0; T < 3000 && !(CgRd (0x314, &V) && (V & BIT4)); T++) MicroSecondDelay (10);
+      if ((V & BIT4) && CgRd (0x304, &V)) mPdCal[K] = V & 0xFFFF;
+      CgBits (0x310, BIT2);
+    } }
   CgBits (0x1808, BIT5); CgBits (0x180C, BIT5 | BIT6);
 }
 STATIC BOOLEAN CgAdc (UINT32 Canal, UINT32 *Raw)
@@ -1031,14 +1044,14 @@ STATIC BOOLEAN CgAdc (UINT32 Canal, UINT32 *Raw)
 STATIC VOID CgTemp (INT32 Ma, BOOLEAN I2c)
 {
   UINT32 R[3], X;
-  if (FixedPcdGetBool (PcdWinsocQemu)) { STATIC INT32 F = 470; F += 10; mCgT = F; mCgHayT = TRUE; mCgZona = TbZona (mCgZona, mCgT); return; }   // emulador: que suba
+  if (FixedPcdGetBool (PcdWinsocQemu)) { mCgT = 340; mCgHayT = TRUE; mCgZona = TbZona (mCgZona, mCgT); return; }
   if (CgAdc (0, &R[0]) && CgAdc (0, &R[1]) && CgAdc (0, &R[2])) {
     if (R[0] > R[1]) { X = R[0]; R[0] = R[1]; R[1] = X; }
     if (R[1] > R[2]) { X = R[1]; R[1] = R[2]; R[2] = X; }
     if (R[0] > R[1]) { X = R[0]; R[0] = R[1]; R[1] = X; }
     mCgT = TbTempX10 ((INT32)R[1], mCgA1000, mCgA100, Ma, g_MbPila[mCgMed.Pila].Masa); mCgHayT = TRUE; mCgTFallas = 0; mCgZona = TbZona (mCgZona, mCgT);
   } else if (++mCgTFallas >= 3) { mCgHayT = FALSE; mCgZona = TB_SINSENSOR; }
-  if (I2c) CgInterruptor (mCgZona != TB_CALIENTE && mCgZona != TB_FRIA);
+  if (I2c) CgInterruptor (mCgZona != TB_CALIENTE && mCgZona != TB_FRIA && mRapMv <= 10000);
 }
 STATIC VOID CgPerroFuera (VOID)                        // REG05 bits 5:4 = 0 (guardian apagado), el resto igual
 {
@@ -1054,6 +1067,103 @@ STATIC INT32 CgCable (VOID)                           // 0 = sin cable, 1..7 = t
   mCgR8 = V;
   return (V >> 5) & 7;
 }
+// ---- v1.2: CARGA RAPIDA (USB PD, 9 V) y corriente segun el cargador: lo mismo que hace WinsocBateria.sys -------- INICIO RAPIDA
+STATIC BOOLEAN CgPone (UINT8 Reg, UINT8 Masc, UINT8 Val)
+{
+  UINT8 R = Reg, V = 0;
+  if (!CgI2c (FALSE, &R, FALSE) || !CgI2c (TRUE, &V, TRUE)) return FALSE;
+  return (V & Masc) == (Val & Masc) ? TRUE : CgI2cEsc (Reg, (UINT8)((V & ~Masc) | (Val & Masc)));
+}
+STATIC BOOLEAN CgEsSgm (VOID) { UINT8 R = 0x0B, V = 0; return CgI2c (FALSE, &R, FALSE) && CgI2c (TRUE, &V, TRUE) && ((V >> 3) & 0xF) == 13; }
+STATIC UINT64 CgYa (VOID) { return SYSREG (cntvct_el0) * 1000 / SYSREG (cntfrq_el0); }
+#define PD_CTX           VOID *
+#define PD_LEE(x, r, v)  CgRd ((r), (UINT32 *)(v))
+#define PD_BITS(x, r, m, v)  CgCampo ((r), (m), (v))
+#define PD_PON(x, r, v)  CgWr ((r), (v))
+#define PD_US(x, u)      MicroSecondDelay (u)
+#define PD_MS(x, m)      MicroSecondDelay ((m) * 1000)
+#define PD_YA(x)         CgYa ()
+#include "pd.h"
+STATIC PDS mPd;
+STATIC BOOLEAN CgVbus (VOID)                          // voltaje que llega por el cable: canal 14 del ADC
+{
+  UINT32 R[3], X;
+  if (!CgAdc (14, &R[0]) || !CgAdc (14, &R[1]) || !CgAdc (14, &R[2])) return FALSE;
+  if (R[0] > R[1]) { X = R[0]; R[0] = R[1]; R[1] = X; }
+  if (R[1] > R[2]) { X = R[1]; R[1] = R[2]; R[2] = X; }
+  if (R[0] > R[1]) { X = R[0]; R[0] = R[1]; R[1] = X; }
+  mRapMv = (UINT32)TbMv ((INT32)R[1], mCgA1000, mCgA100) * 900 / 68;
+  return TRUE;
+}
+STATIC VOID CgCorriente (UINT8 Tipo)                  // las mismas reglas de ChgTune()
+{
+  UINT8 In, Bat; UINT64 S = (CgYa () - mRapDesde) / 1000;
+  if (Tipo == 0 || Tipo == 7) return;
+  In = Tipo == 1 ? 4 : Tipo == 2 ? 10 : 19; Bat = Tipo == 1 ? 8 : Tipo == 2 ? 19 : 25;
+  if (mRapEst == 2 && Tipo != 1) {
+    if (mCgT >= 430) mRapTibia = 1; else if (mCgT < 410) mRapTibia = 0;
+    In = 15; Bat = (!mCgHayT || mCgZona != TB_NORMAL || mCgT < 150 || mRapTibia || S < 60) ? 25 : S < 120 ? 34 : 48;     // 1500, 2040 y 2880 mA
+  }
+  if (mCgZona == TB_CALIENTE || mCgZona == TB_FRIA || mRapMv > 10000) { CgPone (0x05, 0x38, 0x00); CgPone (0x01, 0x10, 0x00); return; }
+  if (mCgZona == TB_FRESCA && Bat > 9) Bat = 9;
+  if (mCgZona == TB_SINSENSOR && Bat > 8) Bat = 8;
+  CgPone (0x05, 0x38, 0x30);                          // perro guardian de 160 s: si esto se congela, el chip vuelve solo a sus valores
+  CgPone (0x04, 0xF8, (UINT8)((mCgZona == TB_NORMAL ? 16 : 11) << 3));
+  CgPone (0x02, 0x3F, Bat); CgPone (0x00, 0x1F, In); CgPone (0x01, 0x10, 0x10);
+  { UINT8 R = 0x01, V = 0; if (CgI2c (FALSE, &R, FALSE) && CgI2c (TRUE, &V, TRUE)) CgI2cEsc (0x01, (UINT8)(V | 0x40)); }      // acariciarlo
+}
+STATIC VOID CgPd9 (INT32 Espera)                      // pedir 9 V
+{
+  UINT32 K; INT32 E;
+  CgPone (0x00, 0x1F, 4); CgPone (0x02, 0x3F, 25);    // 500 mA de entrada mientras cambia el voltaje
+  E = PdPide (NULL, &mPd, 9000, 1650, Espera);
+  if (!E) PdAtiende (NULL, &mPd, 300);
+  for (K = 0; K < 20 && !E; K++) { if (CgVbus () && mRapMv > 7500) break; MicroSecondDelay (20000); }
+  if (!E && mRapMv > 7500 && mRapMv <= 10000) { if (mRapEst != 2) mRapDesde = CgYa (); mRapEst = 2; mRapBaja = 0; }
+  else { PdCierra (NULL, &mPd); mRapEst = 0; }
+}
+STATIC VOID CgRapida (UINT8 Tipo, INT32 Mv)           // cada 2 s
+{
+  UINT32 V = 0;
+  if (Tipo == 0 || Tipo == 7) { if (mPd.Vivo) PdCierra (NULL, &mPd); mRapEst = 0; mRapListo = 0; mRapVeces = 0; mRapMv = 0; mRapCalor = FALSE; return; }
+  if (!CgVbus ()) return;
+  if (mRapEst == 2) {
+    mRapBaja = mRapMv < 6000 ? mRapBaja + 1 : 0;
+    if (mRapBaja >= 2) { PdCierra (NULL, &mPd); mRapEst = 0; mRapBaja = 0; mRapListo = 0; }        // volvio sola a 5 V: hasta 3 intentos
+    else if (mRapMv > 10000 || (mCgHayT && mCgT >= 450)) {                                          // de mas, o 45 C: a 5 V (y a 40 C se vuelve a pedir)
+      BOOLEAN Calor = mRapMv <= 10000;
+      if (!Calor) CgPone (0x01, 0x10, 0x00);
+      PdPide (NULL, &mPd, 5000, 2000, 300); PdCierra (NULL, &mPd); MicroSecondDelay (200000); CgVbus ();
+      if (Calor && mRapMv > 7500 && mRapMv <= 10000) PdAbre (NULL, &mPd);                            // no obedecio: seguir con los limites de 9 V e insistir
+      else { mRapEst = 0; mRapListo = 1; mRapCalor = Calor; }
+    }
+    return;
+  }
+  if (mRapCalor && mCgHayT && mCgT <= 400) { mRapCalor = FALSE; mRapListo = 0; mRapVeces = 0; }
+  if (mRapListo || mRapVeces >= 3 || !mCgHayT || mCgZona != TB_NORMAL || Mv < 3500 || mRapMv < 4000) return;       // con la bateria casi vacia, primero 5 V
+  if (!CgRd (0x380, &V) || !(V & 1) || !CgRd (0x39C, &V) || (V & 0x1F) != 2) return;                                // el conector no esta listo para PD
+  mRapListo = 1; mRapVeces++;
+  PdCalibra (NULL, mPdCal[0], mPdCal[1], mPdCal[2]); PdAbre (NULL, &mPd);
+  if (mRapMv > 7500 && mRapMv <= 10000) { mRapEst = 2; mRapDesde = CgYa (); return; }                                // ya venia en 9 V
+  if (mRapMv < 5700) CgPd9 (3500); else PdCierra (NULL, &mPd);
+}
+STATIC VOID CgRapidaOye (VOID)                        // cada 50 ms: contestarle al cargador si pregunta algo
+{
+  if (mRapEst == 2 && mPd.Vivo && PdAtiende (NULL, &mPd, 0) == 1) CgPd9 (1000);
+}
+STATIC VOID CgRapidaFin (UINT8 Tipo)                  // antes de seguir a Windows: volver a 5 V, que alla se vuelve a pedir
+{
+  if (!mPd.Vivo) return;
+  if (mRapEst == 2) { CgPone (0x00, 0x1F, 4); PdPide (NULL, &mPd, 5000, 2000, 300); MicroSecondDelay (300000); }
+  PdCierra (NULL, &mPd); mRapEst = 0; CgVbus ();
+  if (mRapMv < 6000) CgCorriente (Tipo);              // si no quiso bajar, se queda en 500 mA de entrada
+}
+STATIC VOID CgHilos (VOID)                            // GPIO 137 (descarga del cable) y 136 (AFC) en 0, como el Android; sueltos no se sabe que hacen
+{
+  UINTN B = 0x32070000UL + (136 / 16) * 0x80; UINT32 M = BIT8 | BIT9;
+  MmioOr32 (B + 0x04, M); MmioAnd32 (B + 0x00, ~M); MmioOr32 (B + 0x08, M); MmioAnd32 (B + 0x28, ~M); MmioAnd32 (B + 0x00, ~M);
+}
+// ---------------------------------------------------------------------------------------------------------------- FIN RAPIDA
 STATIC VOID CgBrillo (UINT32 N)                       // brillo del panel por DSI (DCS 0x51, 12 bits), igual que maliwddm
 {
   UINT32 T;
@@ -1068,7 +1178,8 @@ STATIC VOID CgBrillo (UINT32 N)                       // brillo del panel por DS
   for (T = 0; T < 2000 && !(MmioRead32 (0x20400098) & BIT5); T++) MicroSecondDelay (1);
   MmioWrite32 (0x2040006C, 0x339U);
 }
-STATIC BOOLEAN CgPower (VOID) { UINT32 V; return !FixedPcdGetBool (PcdWinsocQemu) && CgRd (0x280, &V) && !(V & BIT1); }
+#define WSC_TECLAS_QEMU  0x9E9FFFE0UL                  // emulador: botones de mentiras, los escribe WinsocKeysDxe. 1 = Vol+, 2 = Vol-, 4 = Power
+STATIC BOOLEAN CgPower (VOID) { UINT32 V; if (FixedPcdGetBool (PcdWinsocQemu)) return (*(volatile UINT32 *)WSC_TECLAS_QEMU & 4) != 0; return CgRd (0x280, &V) && !(V & BIT1); }
 STATIC VOID CgDibuja (INT32 Pct, INT32 Mv, INT32 Ma)
 {
   CHAR8 T[40]; UINT32 C = Pct <= 15 ? 0x00E04040 : 0x0040D060, Y = 1090 - (UINT32)(Pct * 480) / 100, W, X;
@@ -1079,17 +1190,18 @@ STATIC VOID CgDibuja (INT32 Pct, INT32 Mv, INT32 Ma)
   MenuText (X, 1160, T, 10, 0x00FFFFFF, CG_FONDO); X += W - 80;             // el signo % no esta en la letra: se dibuja
   MenuRect (X, 1175, X + 24, 1199, 0x00FFFFFF); MenuRect (X + 46, 1246, X + 70, 1270, 0x00FFFFFF);
   for (W = 0; W < 95; W++) MenuRect (X + 64 - (W * 62) / 95, 1175 + W, X + 74 - (W * 62) / 95, 1176 + W, 0x00FFFFFF);
-  MenuTextC (1340, mCgZona == TB_CALIENTE ? "BATERIA CALIENTE - CARGA EN PAUSA" : mCgZona == TB_FRIA ? "BATERIA MUY FRIA - CARGA EN PAUSA" : Pct >= 100 ? "BATERIA CARGADA" : Ma > 20 ? "CARGANDO" : "CONECTADA", 3, 0x00C8C8C8, CG_FONDO);
+  MenuTextC (1340, mCgZona == TB_CALIENTE ? IDI ("BATERIA CALIENTE - CARGA EN PAUSA", "BATTERY TOO HOT - CHARGING PAUSED") : mCgZona == TB_FRIA ? IDI ("BATERIA MUY FRIA - CARGA EN PAUSA", "BATTERY TOO COLD - CHARGING PAUSED") : Pct >= 100 ? IDI ("BATERIA CARGADA", "FULLY CHARGED") : (Ma > 20 && mRapEst == 2) ? IDI ("CARGA RAPIDA", "FAST CHARGING") : Ma > 20 ? IDI ("CARGANDO", "CHARGING") : IDI ("CONECTADA", "PLUGGED IN"), 3, 0x00C8C8C8, CG_FONDO);
   if (mCgHayT) AsciiSPrint (T, sizeof (T), "%d MV  %d MA  %d C", Mv, Ma, mCgT / 10); else AsciiSPrint (T, sizeof (T), "%d MV  %d MA", Mv, Ma); MenuTextC (1400, T, 2, 0x00606060, CG_FONDO);
-  MenuTextC (1450, "MANTEN POWER 2 SEGUNDOS PARA PRENDER WINDOWS", 2, 0x00808080, CG_FONDO);
+  MenuTextC (1450, IDI ("MANTEN POWER 2 SEGUNDOS PARA PRENDER WINDOWS", "HOLD POWER FOR 2 SECONDS TO START WINDOWS"), 2, 0x00808080, CG_FONDO);
 }
 STATIC VOID ModoCarga (VOID)
 {
-  INT32   Pct = 0, Mv = 0, Ma = 0, Cab, Tic, Ver = 1, Apret = 0, SinCable = 0, Vueltas = 0;
-  BOOLEAN I2c, Soltado = FALSE, P;
+  INT32   Pct = 0, Mv = 0, Ma = 0, Cab, Tic, Ver = 1, Apret = 0, SinCable = 0; UINT32 RapAntes = 0;
+  BOOLEAN I2c, Soltado = FALSE, P, Sgm = FALSE;
   if (FixedPcdGetBool (PcdWinsocQemu)) *(volatile UINT32 *)WSC_CARGA_ADDR = WSC_CARGA_MARCA;    // emulador: ver la pantalla
   if (*(volatile UINT32 *)WSC_CARGA_ADDR != WSC_CARGA_MARCA) return;
   *(volatile UINT32 *)WSC_CARGA_ADDR = 0;
+  if (FixedPcdGetBool (PcdWinsocQemu)) VentanaQemu (0x9E000000UL, 1200, 1920);
   MenuRect (0, 0, 1200, 1920, CG_FONDO);
   if (!FixedPcdGetBool (PcdWinsocQemu)) { CgBits (0x284, BIT4 | BIT1); CgCalibra (); CgTempCalibra (); MicroSecondDelay (600000); }
   I2c = CgI2cOn ();
@@ -1097,7 +1209,7 @@ STATIC VOID ModoCarga (VOID)
     UINT32 V;
     if (CgAdc (3, &V)) mCgMed.Pila = MbPilaDe (TbMv ((INT32)V, mCgA1000, mCgA100));
     if (I2c) CgCable ();
-    if (I2c) CgPerroFuera ();                            // el guardian que deja Windows: aqui nadie lo acaricia
+    if (I2c) { CgPerroFuera (); Sgm = CgEsSgm (); if (Sgm) CgHilos (); }
     if (CgRd (0xC2C, &V)) CgTemp (((INT32)V - 8192) * 1000 / mCgCur, I2c);
   }
   for (Tic = 0; ; Tic++) {                                                  // 50 ms por vuelta
@@ -1106,9 +1218,14 @@ STATIC VOID ModoCarga (VOID)
       CgTemp (Ma, I2c);
       if (Hay && Ver > 0) CgDibuja (Pct, Mv, Ma);
       Cab = I2c ? CgCable () : -1;
+      if (Sgm && Cab >= 0) {                                                // v1.2
+        CgRapida ((UINT8)Cab, Mv); CgCorriente ((UINT8)Cab);
+        if (mRapEst != RapAntes) { RapAntes = mRapEst; if (Ver > 0 && Hay) CgDibuja (Pct, Mv, Ma); }
+      }
       if (Cab == 0 || (Cab < 0 && Ma < -80)) SinCable++; else SinCable = 0;
-      if (SinCable >= 3) { CgBrillo (0); gRT->ResetSystem (EfiResetShutdown, EFI_SUCCESS, 0, NULL); }
+      if (SinCable >= 3) { if (mPd.Vivo) PdCierra (NULL, &mPd); CgBrillo (0); gRT->ResetSystem (EfiResetShutdown, EFI_SUCCESS, 0, NULL); }
     }
+    if (Sgm) CgRapidaOye ();
     if (Ver > 0 && ++Ver > 200) { MenuRect (0, 0, 1200, 1920, CG_FONDO); CgBrillo (0); Ver = 0; }     // 10 s y a dormir
     P = CgPower ();
     if (!P) { Soltado = TRUE; Apret = 0; }
@@ -1116,11 +1233,24 @@ STATIC VOID ModoCarga (VOID)
       if (++Apret == 1) { if (Ver == 0) { CgDibuja (Pct, Mv, Ma); CgBrillo (0x7FF); } Ver = 1; }
       if (Apret >= 40) break;                                               // 2 s: prender Windows
     }
-    if (FixedPcdGetBool (PcdWinsocQemu) && ++Vueltas > 280) break;
+    if (FixedPcdGetBool (PcdWinsocQemu) && Tic == 80) mRapEst = 2;
     { UINT64 Hz = SYSREG (cntfrq_el0), T0 = SYSREG (cntvct_el0); while (SYSREG (cntvct_el0) - T0 < Hz / 20) __asm__ volatile ("wfi"); }   // durmiendo, no girando
   }
+  if (Sgm) CgRapidaFin ((UINT8)(mCgR8 >> 5));
   // a Windows se entra con la carga como quedo: WinsocBateria.sys la vuelve a decidir al arrancar
   MenuRect (0, 0, 1200, 1920, CG_FONDO); CgBrillo (0x7FF);
+}
+
+// v1.2: Subir volumen apretado al arrancar = menu del UEFI (se suelta y se vuelve a apretar cuando sale el logo de Samsung)
+STATIC BOOLEAN MenuPedido (VOID)
+{
+  UINT32  I;
+  for (I = 0; I < 4; I++) {
+    if (FixedPcdGetBool (PcdWinsocQemu)) return TRUE;
+    if (MmioRead32 (0x32070000UL + (125 / 16) * 0x80) & (1U << (125 & 15))) return FALSE;    // activo en bajo
+    MicroSecondDelay (15000);
+  }
+  return TRUE;
 }
 
 STATIC
@@ -1131,7 +1261,7 @@ RunDiagnostics (
   IN VOID       *Context
   )
 {
-  BOOLEAN  Full;
+  BOOLEAN  Full, Menu = FALSE;
   UINT32   Eic = 0, Msk;
 
   gBS->CloseEvent (Event);
@@ -1148,15 +1278,19 @@ RunDiagnostics (
 
   mFails = 0;
   ModoCarga ();             // v12: si solo la conectaron a cargar, se queda aqui
+  if (MenuPedido ()) {
+    UINT64  Ind = EFI_OS_INDICATIONS_BOOT_TO_FW_UI;
+    if (!EFI_ERROR (gRT->SetVariable (EFI_OS_INDICATIONS_VARIABLE_NAME, &gEfiGlobalVariableGuid, EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS, sizeof (Ind), &Ind))) Menu = TRUE;
+  }
   // v11: sin Windows instalado (tablet recien flasheada) -> TALLER, que esta en la particion recovery
   {
     UINTN  Hay = 0;
     LeeArchivo (L"\\EFI\\Microsoft\\Boot\\bootmgfw.efi", 0, &Hay);
-    if (Hay == 0) {
+    if (Hay == 0 && !Menu) {
       MenuRect (0, 0, 1200, 1920, 0x00101018);
       MenuTextC (820, "WINSOC", 8, 0x00FFFFFF, 0x00101018);
-      MenuTextC (980, "TODAVIA NO HAY WINDOWS EN ESTA TABLET", 3, 0x00C8C8C8, 0x00101018);
-      MenuTextC (1040, "ENTRANDO AL TALLER DE INSTALACION...", 3, 0x00FFD000, 0x00101018);
+      MenuTextC (980, IDI ("TODAVIA NO HAY WINDOWS EN ESTA TABLET", "WINDOWS IS NOT INSTALLED ON THIS TABLET YET"), 3, 0x00C8C8C8, 0x00101018);
+      MenuTextC (1040, IDI ("ENTRANDO AL TALLER DE INSTALACION...", "STARTING THE INSTALLER..."), 3, 0x00FFD000, 0x00101018);
       MicroSecondDelay (3000000);
       if (!FixedPcdGetBool (PcdWinsocQemu)) IrARecovery ();
     }
@@ -1168,28 +1302,28 @@ RunDiagnostics (
   }
   if (!Full) {
     // Arranque rapido: solo lo indispensable (firmware del tactil), sin pausas
-    DEBUG ((DEBUG_INFO, "\x01[WINSOC]\x05 Arranque rapido. \x04Manten Vol- al arrancar para ver el diagnostico.\x05\n"));
+    DEBUG ((DEBUG_INFO, IDI ("\x01[WINSOC]\x05 Arranque rapido. \x04Manten Vol- al arrancar para ver el diagnostico.\x05\n", "\x01[WINSOC]\x05 Fast boot. \x04Hold Vol- while starting to see the diagnostics.\x05\n")));
     TouchChecks (FALSE);
-    DEBUG ((DEBUG_INFO, "\x01[WINSOC]\x05 Tactil listo: %a\x05\n", mFails ? "\x03" "FALLO (arranca con Vol- para ver por que)" : "\x02" "OK"));
+    DEBUG ((DEBUG_INFO, IDI ("\x01[WINSOC]\x05 Tactil listo: %a\x05\n", "\x01[WINSOC]\x05 Touch ready: %a\x05\n"), mFails ? "\x03" IDI ("FALLO (arranca con Vol- para ver por que)", "FAILED (start with Vol- to see why)") : "\x02" "OK"));
     if (!FixedPcdGetBool (PcdWinsocQemu) && (mFails == 0 || ES_FOCALTECH ())) {   // sin tactil igual debe arrancar Windows
       GpuRelojes ();                   // v10e: relojes de la GPU
     }
     return;
   }
 
-  DEBUG ((DEBUG_INFO, "\f\x01====== DIAGNOSTICO WINSOC 1.1: lo que necesita Windows ======\x05\n"));
+  DEBUG ((DEBUG_INFO, IDI ("\f\x01====== DIAGNOSTICO WINSOC 1.2: lo que necesita Windows ======\x05\n", "\f\x01====== WINSOC 1.2 DIAGNOSTICS: what Windows needs ======\x05\n")));
   CpuChecks ();
   PsciChecks ();
   GicChecks ();
   AcpiChecks ();
   DiskSpeed (FALSE);
   DiskSpeed (TRUE);
-  Check ("Pantalla (memoria de video directa)", TRUE, "1200x1920 vertical");
-  DEBUG ((DEBUG_INFO, "\x01[DIAG]\x05 Aun SIN driver de Windows: USB (MUSB), GPU (Mali), eMMC y microSD\n"));
-  DEBUG ((DEBUG_INFO, "\x01[DIAG]\x05   dentro de Windows, WiFi, audio, bateria. (No se pueden probar aqui.)\n"));
+  Check (IDI ("Pantalla (memoria de video directa)", "Screen (direct video memory)"), TRUE, IDI ("1200x1920 vertical", "1200x1920 portrait"));
+  DEBUG ((DEBUG_INFO, IDI ("\x01[DIAG]\x05 Aun SIN driver de Windows: USB (MUSB), GPU (Mali), eMMC y microSD\n", "\x01[DIAG]\x05 Not tested here: USB, GPU, WiFi, audio and battery.\n")));
+  DEBUG ((DEBUG_INFO, IDI ("\x01[DIAG]\x05   dentro de Windows, WiFi, audio, bateria. (No se pueden probar aqui.)\n", "\x01[DIAG]\x05   They only work inside Windows.\n")));
   DEBUG ((
     DEBUG_INFO,
-    "\x01[DIAG]\x05 Resultado: %a%d fallas\x05.  \x04Toma foto (espero 15 s)\x05\n",
+    IDI ("\x01[DIAG]\x05 Resultado: %a%d fallas\x05.  \x04Toma foto (espero 15 s)\x05\n", "\x01[DIAG]\x05 Result: %a%d failed\x05.  \x04Take a photo (waiting 15 s)\x05\n"),
     mFails ? "\x03" : "\x02",
     mFails
     ));
@@ -1198,9 +1332,9 @@ RunDiagnostics (
   // Segunda pagina: el tactil (solo en la tablet)
   if (!FixedPcdGetBool (PcdWinsocQemu)) {
     mFails = 0;
-    DEBUG ((DEBUG_INFO, "\f\x01====== DIAGNOSTICO WINSOC 1.1: TACTIL ======\x05\n"));
+    DEBUG ((DEBUG_INFO, IDI ("\f\x01====== DIAGNOSTICO WINSOC 1.2: TACTIL ======\x05\n", "\f\x01====== WINSOC 1.2 DIAGNOSTICS: TOUCH ======\x05\n")));
     TouchChecks (TRUE);
-    DEBUG ((DEBUG_INFO, "\x01[DIAG]\x05 Tactil: %a%d fallas\x05.  \x04Toma foto (espero 20 s)\x05\n", mFails ? "\x03" : "\x02", mFails));
+    DEBUG ((DEBUG_INFO, IDI ("\x01[DIAG]\x05 Tactil: %a%d fallas\x05.  \x04Toma foto (espero 20 s)\x05\n", "\x01[DIAG]\x05 Touch: %a%d failed\x05.  \x04Take a photo (waiting 20 s)\x05\n"), mFails ? "\x03" : "\x02", mFails));
     MicroSecondDelay (20000000);
   }
 }
@@ -1230,11 +1364,11 @@ WinsocPlatformEntry (
   Status = gBS->LocateProtocol (&gEfiSmbiosProtocolGuid, NULL, (VOID **)&mSmbios);
   if (!EFI_ERROR (Status)) {
     InstallSmbios ();
-    DEBUG ((DEBUG_INFO, "\x01[WINSOC]\x05 Tablas SMBIOS (modelo, CPU, memoria) .............. \x02OK\n"));
+    DEBUG ((DEBUG_INFO, IDI ("\x01[WINSOC]\x05 Tablas SMBIOS (modelo, CPU, memoria) .............. \x02OK\n", "\x01[WINSOC]\x05 SMBIOS tables (model, CPU, memory) ................ \x02OK\n")));
   }
 
   // Avisar que esta plataforma usa ACPI: AcpiTableDxe espera esto
   Status = gBS->InstallProtocolInterface (&Handle, &gEdkiiPlatformHasAcpiGuid, EFI_NATIVE_INTERFACE, NULL);
-  DEBUG ((DEBUG_INFO, "\x01[WINSOC]\x05 ACPI habilitado: %r\n", Status));
+  DEBUG ((DEBUG_INFO, IDI ("\x01[WINSOC]\x05 ACPI habilitado: %r\n", "\x01[WINSOC]\x05 ACPI enabled: %r\n"), Status));
   return Status;
 }

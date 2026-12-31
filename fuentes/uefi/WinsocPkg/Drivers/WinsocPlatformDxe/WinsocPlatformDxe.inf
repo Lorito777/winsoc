@@ -10,6 +10,7 @@
   WinsocPlatformDxe.c
   temp_bateria.h
   medidor.h
+  pd.h
   HvBlob.h
 
 [Sources.AARCH64]
@@ -46,6 +47,7 @@
   gEfiSmbiosProtocolGuid
 
 [Guids]
+  gEfiGlobalVariableGuid
   gEfiEventReadyToBootGuid
   gEfiAcpiTableGuid
   gEfiEndOfDxeEventGroupGuid

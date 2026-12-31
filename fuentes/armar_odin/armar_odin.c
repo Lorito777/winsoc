@@ -1,7 +1,7 @@
 // WINSOC - armar_odin: hace el archivo de Odin (AP) para la Galaxy Tab A8 SM-X200 a partir del firmware oficial de Samsung.
 // Del firmware oficial solo toma boot.img: de ahi salen el arbol de dispositivo, el bloque de firma y el vbmeta que el bootloader
 // exige. No los modifica. Cambia el nucleo por el UEFI de WINSOC (boot) y por el taller de instalacion (recovery).
-// Uso: armar_odin [AP_X200....tar.md5]     sin nada: lo busca en su carpeta y en Descargas.
+// Uso: armar_odin [--es | --en] [AP_X200....tar.md5]     sin nada: lo busca en su carpeta y en Descargas.
 // Compilar: zig cc -target x86_64-windows-gnu -O2 -municode -o armar_odin.exe armar_odin.c     (Linux: cc -O2 -o armar_odin armar_odin.c)
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,7 +39,9 @@ typedef unsigned char U8;
 // lo unico probado en una tablet de verdad
 static const struct { const char *Dtb, *Nombre; } g_Probados[] = { { "61e001ae22", "X200XXS6DYG6 (Android 14)" } };
 
-static int Falla(const char *m) { printf("\n  NO SE PUDO: %s\n", m); return 1; }
+static int g_En = 0;                               // 1 = ingles: los mensajes y tambien las pantallas de la tablet
+#define T_(es, en) (g_En ? (en) : (es))
+static int Falla(const char *m) { printf("\n  %s: %s\n", T_("NO SE PUDO", "FAILED"), m); return 1; }
 static uint32_t L32(const U8 *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 static uint64_t B64(const U8 *p) { uint64_t v = 0; for (int i = 0; i < 8; i++) v = v << 8 | p[i]; return v; }
 static void P32(U8 *p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = (U8)(v >> 8 * i); }
@@ -136,38 +138,38 @@ static uint64_t Num(const U8 *p, int n)
 static U8 *LeeBoot(const CH *Ruta)
 {
     FILE *f = ABRE(Ruta, "rb"); U8 h[512], *b = NULL; int64_t o = 0; int dicho = 0;
-    if (!f) { Falla("no pude abrir el firmware."); return NULL; }
+    if (!f) { Falla(T_("no pude abrir el firmware.", "could not open the firmware.")); return NULL; }
     for (;;) {
         uint64_t n; char nom[101]; int lz;
         if (IR(f, o) || fread(h, 1, 512, f) != 512 || !h[0]) break;
         memcpy(nom, h, 100); nom[100] = 0;
-        if (memcmp(h + 257, "ustar", 5) && o == 0) { Falla("ese archivo no es un AP de Odin (.tar o .tar.md5)."); fclose(f); return NULL; }
+        if (memcmp(h + 257, "ustar", 5) && o == 0) { Falla(T_("ese archivo no es un AP de Odin (.tar o .tar.md5).", "that file is not an Odin AP (.tar or .tar.md5).")); fclose(f); return NULL; }
         n = Num(h + 124, 12); lz = !strcmp(nom, "boot.img.lz4");
         if (lz || !strcmp(nom, "boot.img")) {
-            if (n > 2 * (uint64_t)PART || (!lz && n != PART)) { dicho = Falla("el boot.img de ese firmware no mide lo que debe (64 MB)."); break; }
+            if (n > 2 * (uint64_t)PART || (!lz && n != PART)) { dicho = Falla(T_("el boot.img de ese firmware no mide lo que debe (64 MB).", "the boot.img in that firmware has the wrong size (it should be 64 MB).")); break; }
             U8 *c = malloc((size_t)n + 1);
-            if (!c || fread(c, 1, (size_t)n, f) != n) { dicho = Falla("el firmware esta incompleto. Descargalo otra vez."); free(c); break; }
+            if (!c || fread(c, 1, (size_t)n, f) != n) { dicho = Falla(T_("el firmware esta incompleto. Descargalo otra vez.", "the firmware is incomplete. Download it again.")); free(c); break; }
             if (!lz) b = c;
-            else { b = malloc(PART); if (b && !Lz4(c, (size_t)n, b, PART)) { free(b); b = NULL; dicho = Falla("boot.img.lz4 esta danado. Descarga el firmware otra vez."); } free(c); }
+            else { b = malloc(PART); if (b && !Lz4(c, (size_t)n, b, PART)) { free(b); b = NULL; dicho = Falla(T_("boot.img.lz4 esta danado. Descarga el firmware otra vez.", "boot.img.lz4 is damaged. Download the firmware again.")); } free(c); }
             fclose(f); return b;
         }
         o += 512 + (int64_t)((n + 511) / 512 * 512);
     }
-    if (!dicho) Falla("no encontre boot.img ahi adentro. Tiene que ser el archivo que empieza por AP_ (no BL, CP ni CSC).");
+    if (!dicho) Falla(T_("no encontre boot.img ahi adentro. Tiene que ser el archivo que empieza por AP_ (no BL, CP ni CSC).", "there is no boot.img inside. It has to be the file that starts with AP_ (not BL, CP or CSC)."));
     fclose(f); return b;
 }
 typedef struct { const U8 *Dtb, *Firma, *Vb, *Pie, *Cab; uint32_t DtbN, FirmaN, VbN; } PIEZAS;
 static int Revisa(const U8 *b, PIEZAS *z)
 {
     uint32_t k = L32(b + 8), r = L32(b + 16), d = L32(b + 1648); uint64_t fin, orig, vo, vn;
-    if (memcmp(b, "ANDROID!", 8) || L32(b + 40) != 2 || L32(b + 36) != PAG) return Falla("el boot.img no tiene el formato de esta tablet.");
-    if (k > PART || r > PART || d > PART || !d || L32(b + 24) || L32(b + 1632)) return Falla("el boot.img no tiene las partes esperadas.");
+    if (memcmp(b, "ANDROID!", 8) || L32(b + 40) != 2 || L32(b + 36) != PAG) return Falla(T_("el boot.img no tiene el formato de esta tablet.", "the boot.img does not have this tablet's format."));
+    if (k > PART || r > PART || d > PART || !d || L32(b + 24) || L32(b + 1632)) return Falla(T_("el boot.img no tiene las partes esperadas.", "the boot.img does not have the expected parts."));
     fin = (uint64_t)PAG + Sube(k, PAG) + Sube(r, PAG) + Sube(d, PAG);
     z->Pie = b + PART - 64;
-    if (memcmp(z->Pie, "AVBf", 4)) return Falla("al boot.img le falta el sello de verificacion.");
+    if (memcmp(z->Pie, "AVBf", 4)) return Falla(T_("al boot.img le falta el sello de verificacion.", "the boot.img has no verification seal."));
     orig = B64(z->Pie + 12); vo = B64(z->Pie + 20); vn = B64(z->Pie + 28);
-    if (fin > orig || orig > PART || orig - fin > 65536 || vo > PART || vn > 65536 || vo + vn > PART - 64 || vo < orig) return Falla("el boot.img esta danado.");
-    if (orig - fin < 16 || memcmp(b + fin, "SEANDROIDENFORCE", 16) || memcmp(b + vo, "AVB0", 4)) return Falla("ese boot.img no es el original de Samsung (esta modificado).");
+    if (fin > orig || orig > PART || orig - fin > 65536 || vo > PART || vn > 65536 || vo + vn > PART - 64 || vo < orig) return Falla(T_("el boot.img esta danado.", "the boot.img is damaged."));
+    if (orig - fin < 16 || memcmp(b + fin, "SEANDROIDENFORCE", 16) || memcmp(b + vo, "AVB0", 4)) return Falla(T_("ese boot.img no es el original de Samsung (esta modificado).", "that boot.img is not Samsung's original (it was modified)."));
     z->Cab = b; z->Dtb = b + fin - Sube(d, PAG); z->DtbN = d; z->Firma = b + fin; z->FirmaN = (uint32_t)(orig - fin); z->Vb = b + vo; z->VbN = (uint32_t)vn;
     return 0;
 }
@@ -240,33 +242,55 @@ int wmain(int argc, wchar_t **argv)
 int main(int argc, char **argv)
 #endif
 {
-    static CH dir[1200], ap[1200], sal[1300], tmp[1300]; int k = 0, forzar = 0; const CH *dado = NULL;
+    static CH dir[1200], ap[1200], sal[1300], tmp[1300]; int k = 0, forzar = 0, idioma = 0; const CH *dado = NULL;
     U8 *b, *u, *tk, *tr, *i1, *i2, *re, d[20]; uint32_t un, tkn, trn; PIEZAS z; SHA s; char hx[11]; FILE *f; const char *cual = NULL;
     static const U8 vacio[50] = { 0x1f,0x8b,8,0,0,0,0,0,2,3,0x33,0x30,0x37,0x30,0x37,0x30,0x34,0x20,0x0e,0x10,0xab,0x0e,0x1d,0x38,0xc1,0x18,0x21,0x41,0x8e,0x9e,0x3e,0xae,0x41,0x8a,0x8a,0x8a,
         0x0c,0xa3,0x60,0x50,0x00,0x00,0xc7,0x22,0x8a,0xc3,0x00,0x02,0x00,0x00 };      // ramdisk vacio: el UEFI no lo usa
-    printf("WINSOC - armar el archivo de Odin para la Galaxy Tab A8 SM-X200\n\n");
-    for (int i = 1; i < argc; i++) { if (LARGO(argv[i]) == 8 && argv[i][0] == T('-') && argv[i][1] == T('-') && argv[i][2] == T('f')) forzar = 1; else dado = argv[i]; }
+    for (int i = 1; i < argc; i++) { if (LARGO(argv[i]) == 8 && argv[i][0] == T('-') && argv[i][1] == T('-') && argv[i][2] == T('f')) forzar = 1; else if (LARGO(argv[i]) == 4 && argv[i][0] == T('-') && argv[i][1] == T('-') && argv[i][2] == T('e')) idioma = argv[i][3] == T('n') ? 2 : 1; else dado = argv[i]; }
+    if (!idioma) {                                       // lo primero: escoger el idioma. De aqui en adelante todo sale en ese
+        char l[64];
+        for (;;) {
+            printf("  Idioma / Language\n\n    1 = Espanol\n    2 = English\n\n  Escribe 1 o 2 / Type 1 or 2: "); fflush(stdout);
+            if (!fgets(l, sizeof l, stdin)) { idioma = 1; break; }
+            if (*l == '1' || *l == 'e' && l[1] == 's') { idioma = 1; break; }
+            if (*l == '2' || *l == 'e' && l[1] == 'n') { idioma = 2; break; }
+            printf("\n");
+        }
+        printf("\n");
+    }
+    g_En = idioma == 2;
+    printf(T_("WINSOC - armar el archivo de Odin para la Galaxy Tab A8 SM-X200\n\n", "WINSOC - build the Odin file for the Galaxy Tab A8 SM-X200\n\n"));
+    printf(T_("  Idioma: espanol\n", "  Language: English\n"));
 #ifdef _WIN32
     GetModuleFileNameW(NULL, dir, 800);
 #else
     snprintf(dir, 800, "%s", argv[0]);
 #endif
     { size_t n = LARGO(dir); while (n && dir[n - 1] != SEP) n--; dir[n] = 0; }
+    {   // que el instalador del PC y los programas de la tablet salgan en el mismo idioma
+        CH id[1300]; FILE *g;
+#ifdef _WIN32
+        swprintf(id, 1300, L"%ls..\\idioma.txt", dir);
+#else
+        snprintf(id, 1300, "%s../idioma.txt", dir);
+#endif
+        if ((g = ABRE(id, "wb"))) { fputs(g_En ? "en" : "es", g); fclose(g); }
+    }
     if (dado) {
-        if (LARGO(dado) > 1100) return Falla("la ruta es demasiado larga.");
+        if (LARGO(dado) > 1100) return Falla(T_("la ruta es demasiado larga.", "the path is too long."));
         memcpy(ap, dado, (LARGO(dado) + 1) * sizeof(CH)); k = 1;
     } else {
         k = Busca(dir, ap);
 #ifdef _WIN32
         if (!k) { wchar_t p[1000], u8[800]; DWORD n = GetEnvironmentVariableW(L"USERPROFILE", u8, 700); if (n && n < 700) { swprintf(p, 1000, L"%ls\\Downloads\\", u8); k = Busca(p, ap); } }
 #endif
-        if (!k) return Falla("no encontre el firmware. Pon aqui el archivo que empieza por AP_X200 (o arrastralo encima del .bat).");
-        if (k > 1) return Falla("hay varios firmwares AP_X200. Arrastra el que quieras encima del .bat.");
+        if (!k) return Falla(T_("no encontre el firmware. Pon aqui el archivo que empieza por AP_X200 (o arrastralo encima del .bat).", "no firmware found. Put the file that starts with AP_X200 here (or drag it onto the .bat)."));
+        if (k > 1) return Falla(T_("hay varios firmwares AP_X200. Arrastra el que quieras encima del .bat.", "there is more than one AP_X200 firmware. Drag the one you want onto the .bat."));
     }
 #ifdef _WIN32
-    { const wchar_t *n = wcsrchr(ap, L'\\'); n = n ? n + 1 : ap; if (wcsncmp(n, L"AP_", 3) || !wcsstr(n, L"X200")) return Falla("ese no es el AP de una SM-X200. El nombre debe empezar por AP_X200. La X205 (con SIM) no sirve."); }
+    { const wchar_t *n = wcsrchr(ap, L'\\'); n = n ? n + 1 : ap; if (wcsncmp(n, L"AP_", 3) || !wcsstr(n, L"X200")) return Falla(T_("ese no es el AP de una SM-X200. El nombre debe empezar por AP_X200. La X205 (con SIM) no sirve.", "that is not the AP of an SM-X200. The name must start with AP_X200. The X205 (with SIM) does not work.")); }
 #else
-    { const char *n = strrchr(ap, '/'); n = n ? n + 1 : ap; if (strncmp(n, "AP_", 3) || !strstr(n, "X200")) return Falla("ese no es el AP de una SM-X200. El nombre debe empezar por AP_X200. La X205 (con SIM) no sirve."); }
+    { const char *n = strrchr(ap, '/'); n = n ? n + 1 : ap; if (strncmp(n, "AP_", 3) || !strstr(n, "X200")) return Falla(T_("ese no es el AP de una SM-X200. El nombre debe empezar por AP_X200. La X205 (con SIM) no sirve.", "that is not the AP of an SM-X200. The name must start with AP_X200. The X205 (with SIM) does not work.")); }
 #endif
     printf("  Firmware: "); fflush(stdout); 
 #ifdef _WIN32
@@ -274,35 +298,36 @@ int main(int argc, char **argv)
 #else
     printf("%s\n", ap);
 #endif
-    u = Lee(dir, T("piezas/uefi.fd"), &un); tk = Lee(dir, T("piezas/taller_kernel"), &tkn); tr = Lee(dir, T("piezas/taller_ramdisk.gz"), &trn);
-    if (!u || !tk || !tr) return Falla("falta la carpeta \"piezas\" al lado de este programa. Descomprime el .zip completo antes de abrirlo.");
-    if (un != 4194304) return Falla("piezas/uefi.fd esta incompleto.");
-    printf("  Leyendo boot.img...\n"); if (!(b = LeeBoot(ap))) return 1;
+    u = Lee(dir, g_En ? T("piezas/uefi_en.fd") : T("piezas/uefi.fd"), &un); tk = Lee(dir, T("piezas/taller_kernel"), &tkn); tr = Lee(dir, g_En ? T("piezas/taller_ramdisk_en.gz") : T("piezas/taller_ramdisk.gz"), &trn);
+    if (!u || !tk || !tr) return Falla(T_("falta la carpeta \"piezas\" al lado de este programa. Descomprime el .zip completo antes de abrirlo.", "the \"piezas\" folder is missing next to this program. Extract the whole .zip before opening it."));
+    if (un != 4194304) return Falla(T_("piezas/uefi.fd esta incompleto.", "the UEFI file in \"piezas\" is incomplete."));
+    printf(T_("  Leyendo boot.img...\n", "  Reading boot.img...\n")); if (!(b = LeeBoot(ap))) return 1;
     if (Revisa(b, &z)) return 1;
     ShaI(&s); ShaU(&s, z.Dtb, z.DtbN); ShaF(&s, d); for (int i = 0; i < 5; i++) sprintf(hx + 2 * i, "%02x", d[i]);
     for (size_t i = 0; i < sizeof g_Probados / sizeof *g_Probados; i++) if (!strcmp(hx, g_Probados[i].Dtb)) cual = g_Probados[i].Nombre;
-    if (cual) printf("  Version conocida: %s\n", cual);
+    if (cual) printf(T_("  Version conocida: %s\n", "  Known version: %s\n"), cual);
     else {
-        printf("  OJO: esta version del firmware no se ha probado (codigo %s). La probada es %s.\n", hx, g_Probados[0].Nombre);
-        if (!forzar) return Falla("para no arriesgar tu tablet, usa el firmware probado. (Si sabes lo que haces: --forzar)");
+        printf(T_("  OJO: esta version del firmware no se ha probado (codigo %s). La probada es %s.\n", "  WARNING: this firmware version is not tested (code %s). The tested one is %s.\n"), hx, g_Probados[0].Nombre);
+        if (!forzar) return Falla(T_("para no arriesgar tu tablet, usa el firmware probado. (Si sabes lo que haces: --forzar)", "to keep your tablet safe, use the tested firmware. (If you know what you are doing: --forzar)"));
     }
-    printf("  Armando...\n");
+    printf(T_("  Armando...\n", "  Building...\n"));
     i1 = Imagen(&z, u, un, vacio, sizeof vacio, "winsoc uefi");
     i2 = Imagen(&z, tk, tkn, tr, trn, "console=tty0 loglevel=4 panic=15 androidboot.wdten=NULL");
-    if (!i1 || !i2) return Falla("no alcanzo la memoria o las piezas no caben.");
+    if (!i1 || !i2) return Falla(T_("no alcanzo la memoria o las piezas no caben.", "not enough memory, or the pieces do not fit."));
 #ifdef _WIN32
     swprintf(sal, 1300, L"%lsWINSOC_AP.tar", dir); swprintf(tmp, 1300, L"%lsWINSOC_AP.parcial", dir);
 #else
     snprintf(sal, 1300, "%sWINSOC_AP.tar", dir); snprintf(tmp, 1300, "%sWINSOC_AP.parcial", dir);
 #endif
-    if (!(f = ABRE(tmp, "wb"))) return Falla("no pude escribir en esta carpeta. Muevela al Escritorio e intenta otra vez.");
+    if (!(f = ABRE(tmp, "wb"))) return Falla(T_("no pude escribir en esta carpeta. Muevela al Escritorio e intenta otra vez.", "could not write in this folder. Move it to the Desktop and try again."));
     { static const U8 cero[8192]; int ok = PonTar(f, "boot.img", i1, PART) && PonTar(f, "recovery.img", i2, PART) && fwrite(cero, 1, 8192, f) == 8192;
       if (fclose(f)) ok = 0;
       re = malloc(PART); f = ok ? ABRE(tmp, "rb") : NULL;                  // volver a leer lo escrito y comparar
       ok = f && re && !IR(f, 512) && fread(re, 1, PART, f) == PART && !memcmp(re, i1, PART) && !IR(f, 1024 + (int64_t)PART) && fread(re, 1, PART, f) == PART && !memcmp(re, i2, PART);
       if (f) fclose(f);
-      if (!ok) { BORRA(tmp); return Falla("el disco no guardo bien el archivo. Revisa que haya espacio (150 MB)."); } }
-    BORRA(sal); if (RENOMBRA(tmp, sal)) return Falla("no pude guardar WINSOC_AP.tar. Si lo tienes abierto en Odin, cierra Odin.");
-    printf("\n  LISTO: WINSOC_AP.tar\n\n  En Odin va SOLO en la casilla AP. BL, CP, CSC y USERDATA quedan vacias. Re-Partition SIN marcar.\n");
+      if (!ok) { BORRA(tmp); return Falla(T_("el disco no guardo bien el archivo. Revisa que haya espacio (150 MB).", "the disk did not save the file correctly. Check the free space (150 MB).")); } }
+    BORRA(sal); if (RENOMBRA(tmp, sal)) return Falla(T_("no pude guardar WINSOC_AP.tar. Si lo tienes abierto en Odin, cierra Odin.", "could not save WINSOC_AP.tar. If it is open in Odin, close Odin."));
+    printf(T_("\n  LISTO: WINSOC_AP.tar\n\n  En Odin va SOLO en la casilla AP. BL, CP, CSC y USERDATA quedan vacias. Re-Partition SIN marcar.\n",
+        "\n  DONE: WINSOC_AP.tar\n\n  In Odin it goes ONLY in the AP box. Leave BL, CP, CSC and USERDATA empty. Re-Partition must be UNCHECKED.\n"));
     return 0;
 }

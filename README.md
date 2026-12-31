@@ -4,6 +4,8 @@
 
 Windows 11 ARM64 running natively on the tablet, with no virtual machine and no microSD. Unisoc T618, 4 GB of RAM.
 
+![The tablet with a hub, a keyboard and an SSD connected](https://raw.githubusercontent.com/Lorito777/winsoc/main/imagenes/usb_teclado_y_ssd.jpg)
+
 > **Read this before you touch anything**
 > - Installing WINSOC **erases your data and Android**. You can go back to Android with the official firmware.
 > - Unlocking the bootloader voids the warranty and **Knox never comes back**, not even if you return to Android.
@@ -14,11 +16,9 @@ Windows 11 ARM64 running natively on the tablet, with no virtual machine and no 
 
 ## Download
 
-**[WINSOC v1.1 (zip)](https://github.com/Lorito777/winsoc/releases/latest/download/WINSOC_SM-X200.zip)**, 91 MB
+WINSOC v1.2: https://github.com/Lorito777/winsoc
 
-SHA-256: `b7d2c309096aee5139bf9d43202d65bd69b8aeb6bcb6e017bd18ff8f589499aa`
-
-Then follow the **[step-by-step guide](GUIDE.md)**. Already on 1.0? You can [update without reinstalling Windows](GUIDE.md#updating-from-10).
+Then follow the **[step-by-step guide](GUIDE.md)**. Already on 1.0 or 1.1? **This version is a clean install**: [back up your files first](GUIDE.md#if-you-already-have-winsoc).
 
 ## Will it work on my tablet?
 
@@ -40,25 +40,36 @@ Tested firmware: **X200XXS6DYG6** (Android 14).
 | Mali-G52 GPU: desktop and Direct3D 10.1 | Yes |
 | 2.4 GHz WiFi (WPA2) and Bluetooth | Yes |
 | Speakers | Yes |
+| USB: mice, keyboards, flash drives and SSDs, hubs, USB microphones, wired Xbox 360 controller, Arduino, phones | Yes |
+| HDMI capture card with OBS | Yes, at 720p |
+| USB headphones and speakers | Yes, plugged in directly. Choppy through a hub |
+| Automatic rotation | Yes. It may not work if you turned the tablet on with the charger plugged in |
 | Battery, charging and temperature cutoff | Yes |
+| USB PD fast charging (9 V, about 14 W) | Yes. Tested with one Samsung 25 W charger |
+| Warnings before USB runs out of power | Yes |
+| Boot menu | Yes |
 | Charging while off, with percentage | Yes |
 | microSD | Yes, read-only; insert it with the tablet off |
 | Hardware H.264 and VP9 video up to 1080p | Yes, in Edge |
 | AV1 and 4K video | Partial, decoded by the CPU, may be slow |
-| Microphone, headphones, cameras, sensors | No |
-| USB port in Windows: OTG, flash drives, USB keyboards and mice | No, charging only |
+| Built-in microphone, headphone jack, cameras, GPS | No |
+| Using USB and charging at the same time | No |
 | Sleep and hibernation | No |
 
-The CPU runs at the speed the bootloader leaves it at, between 1.2 and 1.5 GHz. That is on purpose: **this project does not touch regulators, voltages or CPU clocks.**
+![Task Manager showing the Unisoc T618](https://raw.githubusercontent.com/Lorito777/winsoc/main/imagenes/unisoc_t618.jpg)
+
+![WINSOC Power Guard warning, here in Spanish](https://raw.githubusercontent.com/Lorito777/winsoc/main/imagenes/portero_de_energia.jpg)
+
+The CPU runs at the speed the bootloader leaves it at, between 1.2 and 1.5 GHz. That is on purpose: **this project does not touch the CPU regulators, voltages or clocks.**
 
 ## Source code
 
 | Where | What |
 |---|---|
-| [`fuentes/`](fuentes) | UEFI, Windows drivers, WiFi program, install workshop and tools |
+| [`fuentes/`](https://github.com/Lorito777/winsoc/tree/main/fuentes) | UEFI, Windows drivers, WiFi program, install workshop and tools |
 | [vsp-del-diablo](https://github.com/Lorito777/vsp-del-diablo/tree/pulido-22dic) | GPU driver (GPL-2.0), Mesa patches and the hardware video decoder |
 
-Comments and on-screen messages are in Spanish.
+The programs speak English and Spanish. Code comments are in Spanish.
 
 ## What is NOT in this repository
 
@@ -81,6 +92,7 @@ There is no modified `vbmeta` either. On this tablet that causes a boot loop.
 - **Microsoft's driver samples** (MS-PL): base of the basic display and microSD drivers.
 - **[libvpx](https://chromium.googlesource.com/webm/libvpx)** and **FFmpeg**: references used to verify video frame by frame.
 - **BusyBox** (GPL-2.0): the minimal system inside the install workshop.
+- **[Tabler Icons](https://tabler.io/icons)** and **[Phosphor Icons](https://phosphoricons.com)** (MIT): the icons of the power warnings.
 
 Made with help from Claude, by Anthropic. The full story, mistakes included, is in **[HISTORIA.md](HISTORIA.md)** (Spanish).
 

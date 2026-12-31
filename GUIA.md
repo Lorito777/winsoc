@@ -2,6 +2,8 @@
 
 *[In English](GUIDE.md)*
 
+> **La 1.2 se instala desde cero y borra lo que haya en la tablet.** Si ya tienes WINSOC, [lee esto primero](#si-ya-tienes-winsoc).
+
 Tiempo: unas 2 horas, casi todo esperando. Lee la guía completa una vez antes de empezar.
 
 ## Antes de empezar
@@ -47,7 +49,8 @@ Si dice otra versión, ponle el firmware oficial con Odin: **BL**, **AP** y **CS
 1. Abre la carpeta `1_odin`.
 2. Abre otra ventana (**Win + E**) en la carpeta donde descomprimiste el firmware y ponlas lado a lado.
 3. Arrastra el archivo grande (unos 9 GB) que empieza por **`AP_X200`** y suéltalo **encima de `ARMAR_ARCHIVO_ODIN.bat`**, no en la parte vacía. No hay que escribir nada. Si Windows empieza a copiar el archivo, cancela y repite.
-4. Debe decir **"Version conocida"** y **"LISTO"**. Aparece `WINSOC_AP.tar`.
+4. Escribe **1** para español o **2** para inglés. Ese idioma queda en el menú, el instalador y los programas de la tablet.
+5. Debe decir **"Version conocida"** y **"LISTO"**. Aparece `WINSOC_AP.tar`.
 
 Si dice "NO SE PUDO", lee el motivo que sale ahí mismo. No sigas sin ese archivo.
 
@@ -55,12 +58,12 @@ Si dice "NO SE PUDO", lee el motivo que sale ahí mismo. No sigas sin ese archiv
 
 1. Apaga la tablet. **Vol+ y Vol-**, conecta el cable y luego **Vol+** para continuar: modo descarga.
 2. Abre Odin y pon `WINSOC_AP.tar` en **AP** (no el `AP_X200...` de 9 GB). **BL, CP, CSC y USERDATA quedan vacías.**
-3. En Options, **Re-Partition debe estar SIN marcar**.
+3. En Options deja marcados **solo Auto Reboot y F. Reset Time**. **Re-Partition y Nand Erase deben estar SIN marcar.**
 4. **Start** y espera el **PASS** verde.
 
 La tablet se reinicia y llega sola al **Taller WINSOC**. Debe decir **CONECTADA AL PC** en verde.
 
-> Si la tablet **ya tenía WINSOC**, abre el Windows que había. Apágala, déjala conectada al PC y mantén **Vol+ y Power** hasta que salga el taller.
+> Si la tablet **ya tenía WINSOC**, abre el Windows que había. Reiníciala, mantén **Vol+** apenas salga el logo de Samsung y elige **Instalar o reparar Windows**.
 
 | Si ves... | Haz esto |
 |---|---|
@@ -90,8 +93,12 @@ Si algo falla a la mitad, vuelve a correr el mismo archivo. Empieza de cero sin 
 ## Paso 7. Revisar
 
 1. Abre **"WINSOC - chequeo"** en el escritorio y espera un minuto. Todo debe salir en verde.
-2. Abre **"WiFi - mis redes"** y conéctate. Solo aparecen redes de **2,4 GHz**. Tienen que ser WPA2. El menú de WiFi de Windows queda vacío: es normal, usa este. La hora se corrige sola después de unos minutos.
-3. Si la hora queda corrida, cambia la zona en Configuración > Hora e idioma.
+
+   ![Chequeo con todo en verde](https://raw.githubusercontent.com/Lorito777/winsoc/main/imagenes/chequeo_en_verde.jpg)
+
+2. Abre **"WiFi - mis redes"** y conéctate. Solo aparecen redes de **2,4 GHz**. Tienen que ser WPA2. El menú de WiFi de Windows queda vacío: es normal, usa este.
+3. Al prender, la tablet no sabe la hora. Se corrige sola más o menos **un minuto después de conectarse al WiFi**.
+4. Si la hora queda corrida, cambia la zona en Configuración > Hora e idioma.
 
 ### Recomendado: YouTube fluido
 
@@ -99,12 +106,38 @@ YouTube a veces manda los videos en **AV1**, que este chip no sabe decodificar. 
 
 ---
 
+## El menú de arranque
+
+Prende la tablet y, **cuando salga el logo de Samsung**, mantén **Vol+**. Se mueve con los botones de volumen y se elige con Power. Desde ahí puedes prender Windows, abrir el taller, ver la batería, reiniciar o apagar.
+
+El mismo botón hace dos cosas, según cuándo lo oprimas:
+
+| Vol+ | Qué abre |
+|---|---|
+| **Antes** de prender, junto con Power y conectada al PC | El taller |
+| **Después** de que salga el logo de Samsung | El menú |
+
+Si no tocas nada, entra directo a Windows. No cambies nada en Device Manager, Boot Manager ni Boot Maintenance Manager si no sabes qué es.
+
+## USB
+
+- La tablet le da corriente a lo que conectas, y sale de su propia batería. Un mouse casi no gasta. Un disco o una capturadora, bastante.
+- **Con la batería floja, WINSOC corta el USB** para que la tablet no se apague de golpe. El **Portero de energía** te avisa antes con una notificación. Si te sale, guarda lo que tengas en discos USB.
+- Para que el USB vuelva, conecta el cargador, o desconecta el aparato y conéctalo otra vez.
+- Expulsa los discos antes de desconectarlos.
+- Si un aparato pide demasiada corriente, usa un hub **con su propio cargador**.
+- No se puede cargar y usar el USB al mismo tiempo.
+
+**Capturadora HDMI con OBS:** pon en **1280x720** las dos cosas, el lienzo de OBS (Ajustes > Video) y la resolución de la capturadora (en sus propiedades). A 1080p la tablet no alcanza: el sonido sale robótico y el video se atrasa, y OBS no avisa. Al grabar, haz clic derecho sobre la imagen y desmarca **Habilitar vista previa**: OBS sigue grabando y la tablet descansa. Con la vista previa puesta, la imagen puede salir a saltos. Con poca batería, no uses la capturadora con los parlantes a todo volumen.
+
 ## Uso diario
 
 - **Cargar apagada:** conéctala y verás el porcentaje. Power corto lo muestra otra vez; Power por 2 segundos prende Windows.
+- **Carga rápida:** funciona sola con un cargador USB PD. Si la batería llega a 45 °C baja a carga normal, y vuelve a la rápida cuando se enfría.
 - **Batería caliente:** a los 50 °C deja de cargar y vuelve sola por debajo de 47. No es un daño.
 - **microSD:** métela y sácala **con la tablet apagada**. Con Windows prendido puede no aparecer. Por ahora es de solo lectura: puedes abrir y copiar lo que tiene, pero no guardar en ella.
 - **Actualizaciones de Windows:** te preguntan antes de descargar. Después de una actualización grande, el primer arranque puede ir lento; reinicia una vez.
+- **No uses "Inicio avanzado" ni "Restablecer este PC"** en Configuración > Recuperación. Ese modo de Windows no tiene táctil ni USB, y la tablet se queda ahí. Para reparar o empezar de cero usa el taller. Las **versiones nuevas grandes** de Windows no las hemos probado.
 - **La clave del WiFi** queda cifrada en la tablet. Copiar el archivo a otro equipo no sirve, pero un programa que ya corra dentro sí podría leerla.
 
 ## Problemas comunes
@@ -112,27 +145,28 @@ YouTube a veces manda los videos en **AV1**, que este chip no sabe decodificar. 
 | Qué pasa | Qué hacer |
 |---|---|
 | "Un momento..." y se reinicia una y otra vez | Entra al taller y corre `ARREGLAR_PRIMER_ARRANQUE.bat` |
+| Sale siempre una pantalla azul de recuperación y no sirve el táctil | Entra al taller y corre `SALIR_DE_RECUPERACION.bat`. No borra nada |
 | No hay WiFi, Bluetooth o sonido | Entra al taller y corre `COMPLETAR_INSTALACION.bat` |
 | El táctil no responde | Lo mismo: `COMPLETAR_INSTALACION.bat` |
 | El brillo sube y baja solo | Apaga y prende **Ahorro de energía** en el panel rápido, junto al reloj |
+| La pantalla no gira | Apaga la tablet y préndela **sin el cargador** |
+| El USB se apagó solo | La batería está floja. Conecta el cargador |
+| Las páginas dicen que no son seguras | Mira la hora. Conéctate al WiFi y espera un minuto |
 | La microSD no aparece | Apaga la tablet, métela y vuelve a prender |
 | No carga | Mira la temperatura en el chequeo. Si está normal, prueba otro cable |
 | No prende | Mantén Power y Vol- por 20 segundos. Si sigue igual, déjala cargando un rato |
 
-**Entrar al taller a mano:** con la tablet apagada y conectada al PC, mantén **Vol+ y Power** hasta que aparezca.
+**Entrar al taller a mano:** desde el menú de arranque, elige **Instalar o reparar Windows**. O con la tablet apagada y conectada al PC, mantén **Vol+ y Power** hasta que aparezca.
 
 Si pides ayuda, manda una foto del chequeo. **No publiques** `wifid_log.txt`: ahí salen los nombres de las redes de tus vecinos.
 
-## Actualizar desde la 1.0
+## Si ya tienes WINSOC
 
-Conserva Windows y tus archivos, y toma un par de minutos. Hazlo con la batería en 50 % o más.
+La 1.2 **no actualiza** la 1.0 ni la 1.1: se instala desde cero y **borra Windows, tus programas y tus archivos**.
 
-1. Descomprime el zip de la 1.1 en una carpeta nueva.
-2. Con la tablet apagada y conectada al PC, mantén **Vol+ y Power** hasta que salga el taller. Espera **CONECTADA AL PC** en verde.
-3. En `2_instalador`, clic derecho en **`ACTUALIZAR_DE_1.0_A_1.1.bat`** > **Ejecutar como administrador**.
-4. Cuando diga **LISTO**, desconecta el cable y prende la tablet.
-
-Si algo queda peor, vuelve al taller y corre `VOLVER_A_1.0.bat`. No hay que flashear nada con Odin.
+1. Copia lo que quieras guardar a tu PC o a la nube, y **abre la copia** para comprobar que sirve.
+2. Ya tienes el bootloader desbloqueado y el firmware correcto, así que empieza en el [paso 3](#paso-3-armar-el-archivo-de-winsoc).
+3. Haz los pasos 3 a 7 completos. **También hay que pasar el archivo nuevo por Odin**, porque cambió el arranque.
 
 ## Volver a Android
 

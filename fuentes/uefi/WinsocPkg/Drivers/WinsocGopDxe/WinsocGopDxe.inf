@@ -24,6 +24,12 @@
   UefiLib
   DevicePathLib
   PrintLib
+  PcdLib
+  IoLib
+  CacheMaintenanceLib
+
+[FixedPcd]
+  gWinsocPkgTokenSpaceGuid.PcdWinsocQemu
 
 [Protocols]
   gEfiGraphicsOutputProtocolGuid

@@ -7,7 +7,7 @@ Class       = Battery
 ClassGuid   = {72631e54-78a4-11d0-bcf7-00aa00b7b32a}
 Provider    = %ProviderName%
 CatalogFile = WinsocBateria.cat
-DriverVer   = 12/02/2026,1.0.0.0
+DriverVer   = 12/31/2026,1.0.2.95
 PnpLockdown = 1
 
 [DestinationDirs]
@@ -37,6 +37,11 @@ ServiceType   = 1
 StartType     = 3
 ErrorControl  = 1
 ServiceBinary = %13%\WinsocBateria.sys
+AddReg        = WinsocBateria_Par
+
+; carga rapida: 2 = pedir 9 V, 0 = siempre 5 V. Si ya hay un valor puesto, se respeta
+[WinsocBateria_Par]
+HKR,Parameters,Rapida,0x00010003,2
 
 [WinsocBateria_Inst.NT.Wdf]
 KmdfService = WinsocBateria, WinsocBateria_WdfSect

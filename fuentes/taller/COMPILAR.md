@@ -36,3 +36,4 @@ El resultado es `out/arch/arm64/boot/Image`, o sea `piezas/taller_kernel`.
 - BusyBox 1.37.0, estático, para ARM64.
 - `aarch64-linux-gnu-gcc -static -O2 -o pantalla pantalla.c`, y lo mismo con `lpfind.c`.
 - `init` en la raíz, los programas en `/bin`, y todo empacado con `cpio -H newc | gzip`.
+- `taller_ramdisk_en.gz` es el mismo, con un archivo vacío llamado `ingles` en la raíz: con él, los mensajes salen en inglés.

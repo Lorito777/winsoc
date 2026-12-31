@@ -4,6 +4,8 @@
 
 Windows 11 ARM64 corriendo directo sobre la tablet, sin máquina virtual y sin microSD. Unisoc T618, 4 GB de RAM.
 
+![La tablet con un hub, un teclado y un SSD conectados](https://raw.githubusercontent.com/Lorito777/winsoc/main/imagenes/usb_teclado_y_ssd.jpg)
+
 > **Lee esto antes de tocar nada**
 > - Instalar WINSOC **borra tus datos y Android**. Puedes volver a Android con el firmware oficial.
 > - Desbloquear el bootloader anula la garantía y **Knox no se recupera nunca**, ni volviendo a Android.
@@ -13,11 +15,9 @@ Windows 11 ARM64 corriendo directo sobre la tablet, sin máquina virtual y sin m
 
 ## Descarga
 
-**[WINSOC v1.1 (zip)](https://github.com/Lorito777/winsoc/releases/latest/download/WINSOC_SM-X200.zip)**, 91 MB
+WINSOC v1.2: https://github.com/Lorito777/winsoc
 
-SHA-256: `b7d2c309096aee5139bf9d43202d65bd69b8aeb6bcb6e017bd18ff8f589499aa`
-
-¿Ya tienes la 1.0? Puedes [actualizar sin reinstalar Windows](GUIA.md#actualizar-desde-la-10).
+¿Ya tienes la 1.0 o la 1.1? **Esta versión se instala desde cero**: [guarda tus archivos primero](GUIA.md#si-ya-tienes-winsoc).
 
 ## ¿Sirve en mi tablet?
 
@@ -39,16 +39,27 @@ Firmware probado: **X200XXS6DYG6** (Android 14).
 | GPU Mali-G52: escritorio y Direct3D 10.1 | Sí |
 | WiFi 2,4 GHz (WPA2) y Bluetooth | Sí |
 | Parlantes | Sí |
+| USB: mouse, teclado, memorias y discos, hubs, micrófono USB, mando de Xbox 360 con cable, Arduino, celulares | Sí |
+| Capturadora HDMI con OBS | Sí, a 720p |
+| Audífonos y parlantes USB | Sí, conectados directo. Por un hub se entrecortan |
+| Giro automático | Sí. Puede no andar si prendiste la tablet con el cargador puesto |
 | Batería, carga y pausa por temperatura | Sí |
+| Carga rápida por USB PD (9 V, unos 14 W) | Sí. Probada con un cargador Samsung de 25 W |
+| Avisos antes de que el USB se quede sin energía | Sí |
+| Menú de arranque | Sí |
 | Carga con la tablet apagada, con porcentaje | Sí |
 | microSD | Sí, solo lectura; se mete con la tablet apagada |
 | Video por hardware H.264 y VP9 hasta 1080p | Sí, en Edge |
 | Video AV1 y 4K | A medias, lo hace la CPU, puede ir lento |
-| Micrófono, audífonos, cámaras, sensores | No |
-| Puerto USB en Windows: OTG, memorias, teclados y mouse USB | No, solo carga |
+| Micrófono propio, entrada de audífonos, cámaras, GPS | No |
+| Usar el USB y cargar al mismo tiempo | No |
 | Suspender e hibernar | No |
 
-La CPU trabaja a la velocidad que deja el bootloader, entre 1,2 y 1,5 GHz. Es a propósito: **este proyecto no toca reguladores, voltajes ni frecuencias del procesador.**
+![Administrador de tareas con el Unisoc T618](https://raw.githubusercontent.com/Lorito777/winsoc/main/imagenes/unisoc_t618.jpg)
+
+![Aviso del Portero de energía](https://raw.githubusercontent.com/Lorito777/winsoc/main/imagenes/portero_de_energia.jpg)
+
+La CPU trabaja a la velocidad que deja el bootloader, entre 1,2 y 1,5 GHz. Es a propósito: **este proyecto no toca los reguladores, voltajes ni frecuencias del procesador.**
 
 ## Instalar
 
@@ -58,7 +69,7 @@ Sigue la **[guía paso a paso](GUIA.md)**.
 
 | Dónde | Qué |
 |---|---|
-| [`fuentes/`](fuentes) | UEFI, drivers de Windows, programa del WiFi, taller y herramientas |
+| [`fuentes/`](https://github.com/Lorito777/winsoc/tree/main/fuentes) | UEFI, drivers de Windows, programa del WiFi, taller y herramientas |
 | [vsp-del-diablo](https://github.com/Lorito777/vsp-del-diablo/tree/pulido-22dic) | Driver de la GPU (GPL-2.0), parches de Mesa y decodificador de video |
 
 Licencia: [GPL-2.0](LICENSE) para el código propio. Lo que parte de otros proyectos conserva la suya: microSD y pantalla básica (MS-PL) y UEFI (BSD-2-Clause-Patent).
@@ -84,6 +95,7 @@ La historia completa, con los errores incluidos, está en **[HISTORIA.md](HISTOR
 - **Ejemplos de drivers de Microsoft** (MS-PL): base de los de pantalla básica y microSD.
 - **[libvpx](https://chromium.googlesource.com/webm/libvpx)** y **FFmpeg**: referencia para comprobar el video cuadro por cuadro.
 - **BusyBox** (GPL-2.0): el sistema mínimo del taller de instalación.
+- **[Tabler Icons](https://tabler.io/icons)** y **[Phosphor Icons](https://phosphoricons.com)** (MIT): los iconos de los avisos de energía.
 
 Hecho con ayuda de Claude, de Anthropic.
 

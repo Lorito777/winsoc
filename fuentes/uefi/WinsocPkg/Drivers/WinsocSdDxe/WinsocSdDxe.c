@@ -26,6 +26,7 @@
 #include <Library/BaseMemoryLib.h>
 #include <Library/CacheMaintenanceLib.h>
 #include <Library/DebugLib.h>
+#include <WinsocIdioma.h>
 #include <Library/IoLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PcdLib.h>
@@ -229,7 +230,7 @@ SendCmd (
   Status = WaitInt (INT_CMD_END, 500000, &S);
   if (EFI_ERROR (Status)) {
     if (!Quiet) {
-      DEBUG ((DEBUG_INFO, "\x01[MICROSD]\x05 CMD%d fallo: %r (INT=0x%08x)\n", Cmd, Status, S));
+      DEBUG ((DEBUG_INFO, IDI ("\x01[MICROSD]\x05 CMD%d fallo: %r (INT=0x%08x)\n", "\x01[MICROSD]\x05 CMD%d failed: %r (INT=0x%08x)\n"), Cmd, Status, S));
     }
 
     WR32 (R_INT_STS, 0xFFFFFFFF);
@@ -358,7 +359,7 @@ ReadBlocksRaw (
   Status = WaitInt (INT_TRAN_END, 2000000, &S);
   WR32 (R_INT_STS, 0xFFFFFFFF);
   if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_INFO, "\x01[MICROSD]\x05 lectura LBA %d x%d fallo: %r (INT=0x%08x)\n", Lba, Blocks, Status, S));
+    DEBUG ((DEBUG_INFO, IDI ("\x01[MICROSD]\x05 lectura LBA %d x%d fallo: %r (INT=0x%08x)\n", "\x01[MICROSD]\x05 read LBA %d x%d failed: %r (INT=0x%08x)\n"), Lba, Blocks, Status, S));
     ResetLines (BIT1 | BIT2);
     return Status;
   }
@@ -481,7 +482,7 @@ LdoOn (
 
   WscAdiRead (PdReg, &Pd);
   WscAdiRead (VReg, &V);
-  DEBUG ((DEBUG_INFO, "\x01[MICROSD]\x05 %a antes: %a, %d mV\n", Name, (Pd & BIT0) ? "apagado" : "encendido", 1200 + (V & 0xFF) * 10));
+  DEBUG ((DEBUG_INFO, IDI ("\x01[MICROSD]\x05 %a antes: %a, %d mV\n", "\x01[MICROSD]\x05 %a before: %a, %d mV\n"), Name, (Pd & BIT0) ? IDI ("apagado", "off") : IDI ("encendido", "on"), 1200 + (V & 0xFF) * 10));
   WscAdiWrite (VReg, (V & ~0xFFU) | LDO_3V0);
   WscAdiWrite (PdReg, Pd & ~BIT0);
 }
@@ -512,7 +513,7 @@ WinsocSdEntry (
 
   // 2. Relojes (registro "set": solo prende, no apaga nada)
   MmioWrite32 (APB_EB_SET, SDIO0_EB | SDIO0_32K_EB);
-  DEBUG ((DEBUG_INFO, "\x01[MICROSD]\x05 fuente de reloj antes: %d\n", MmioRead32 (CLK_SDIO0_2X) & 7));
+  DEBUG ((DEBUG_INFO, IDI ("\x01[MICROSD]\x05 fuente de reloj antes: %d\n", "\x01[MICROSD]\x05 clock source before: %d\n"), MmioRead32 (CLK_SDIO0_2X) & 7));
   MmioWrite32 (CLK_SDIO0_2X, (MmioRead32 (CLK_SDIO0_2X) & ~7U) | SRC_RPLL);
   MicroSecondDelay (100);
 
@@ -536,11 +537,11 @@ WinsocSdEntry (
   MicroSecondDelay (2000);
   Status = SendCmd (8, 0x1AA, RSP_R1, R, TRUE);
   if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_INFO, "\x01[MICROSD]\x05 No hay tarjeta (o no contesta) ........................ \x04NADA\x05\n"));
+    DEBUG ((DEBUG_INFO, IDI ("\x01[MICROSD]\x05 No hay tarjeta (o no contesta) ........................ \x04NADA\x05\n", "\x01[MICROSD]\x05 No card (or it does not answer) ....................... \x04NONE\x05\n")));
     return EFI_NOT_FOUND;
   }
 
-  DEBUG ((DEBUG_INFO, "\x01[MICROSD]\x05 CMD8: 0x%03x (tarjeta SD 2.0+)\n", R[0] & 0xFFF));
+  DEBUG ((DEBUG_INFO, IDI ("\x01[MICROSD]\x05 CMD8: 0x%03x (tarjeta SD 2.0+)\n", "\x01[MICROSD]\x05 CMD8: 0x%03x (SD 2.0+ card)\n"), R[0] & 0xFFF));
 
   for (T = 0; T < 200; T++) {
     // 3,2-3,4 V; HCS = acepto tarjetas grandes.  Sin 1,8 V (S18R) por ahora.
@@ -557,7 +558,7 @@ WinsocSdEntry (
   }
 
   if (EFI_ERROR (Status) || !(Ocr & BIT31)) {
-    DEBUG ((DEBUG_INFO, "\x01[MICROSD]\x05 La tarjeta no termino de encender (OCR 0x%08x) ....... \x03" "FALLO\x05\n", Ocr));
+    DEBUG ((DEBUG_INFO, IDI ("\x01[MICROSD]\x05 La tarjeta no termino de encender (OCR 0x%08x) ....... \x03" "FALLO\x05\n", "\x01[MICROSD]\x05 The card did not finish starting (OCR 0x%08x) ........ \x03" "FAILED\x05\n"), Ocr));
     return EFI_DEVICE_ERROR;
   }
 
@@ -617,7 +618,7 @@ WinsocSdEntry (
   // Prueba de lectura: sector 0 (MBR) y sector 1 (GPT)
   Status = ReadBlocksRaw (0, 2);
   if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_INFO, "\x01[MICROSD]\x05 %d MB, pero no pude leerla ............................ \x03" "FALLO\x05\n", Mb));
+    DEBUG ((DEBUG_INFO, IDI ("\x01[MICROSD]\x05 %d MB, pero no pude leerla ............................ \x03" "FALLO\x05\n", "\x01[MICROSD]\x05 %d MB, but it could not be read ....................... \x03" "FAILED\x05\n"), Mb));
     return EFI_DEVICE_ERROR;
   }
 

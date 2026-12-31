@@ -20,6 +20,7 @@
 #include <Library/ArmMmuLib.h>
 #include <Library/ArmLib.h>
 #include <Library/DebugLib.h>
+#include <WinsocIdioma.h>
 #include <Library/HobLib.h>
 #include <Library/PcdLib.h>
 #include <Library/IoLib.h>
@@ -115,7 +116,7 @@ MemoryPeim (
 
   RamTop = PcdGet64 (PcdSystemMemoryBase) + PcdGet64 (PcdSystemMemorySize);
 
-  DEBUG ((DEBUG_INFO, "\x01[WINSOC]\x05 RAM segun el bootloader: 0x%lx - 0x%lx\n", PcdGet64 (PcdSystemMemoryBase), RamTop));
+  DEBUG ((DEBUG_INFO, IDI ("\x01[WINSOC]\x05 RAM segun el bootloader: 0x%lx - 0x%lx\n", "\x01[WINSOC]\x05 RAM reported by the bootloader: 0x%lx - 0x%lx\n"), PcdGet64 (PcdSystemMemoryBase), RamTop));
 
   mMmuCount = 0;
 
@@ -140,7 +141,7 @@ MemoryPeim (
     BuildMemoryAllocationHob (mReserved[Index].Base, mReserved[Index].Size, EfiReservedMemoryType);
   }
 
-  DEBUG ((DEBUG_INFO, "\x01[WINSOC]\x05 %d zonas reservadas protegidas (modem, TrustZone, audio, pantalla...)\n", ARRAY_SIZE (mReserved)));
+  DEBUG ((DEBUG_INFO, IDI ("\x01[WINSOC]\x05 %d zonas reservadas protegidas (modem, TrustZone, audio, pantalla...)\n", "\x01[WINSOC]\x05 %d reserved areas protected (modem, TrustZone, audio, screen...)\n"), ARRAY_SIZE (mReserved)));
 
   if (FixedPcdGetBool (PcdWinsocQemu)) {
     // Emulador: disco de prueba precargado por QEMU
@@ -156,9 +157,9 @@ MemoryPeim (
 
   Status = ArmConfigureMmu (mMmuTable, &TtBase, &TtSize);
   if (RETURN_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "\x03[WINSOC] ERROR: no se pudo encender la MMU (%r)\n", Status));
+    DEBUG ((DEBUG_ERROR, IDI ("\x03[WINSOC] ERROR: no se pudo encender la MMU (%r)\n", "\x03[WINSOC] ERROR: could not turn on the MMU (%r)\n"), Status));
   } else {
-    DEBUG ((DEBUG_INFO, "\x01[WINSOC]\x05 MMU y caches encendidas ........................ \x02OK\n"));
+    DEBUG ((DEBUG_INFO, IDI ("\x01[WINSOC]\x05 MMU y caches encendidas ........................ \x02OK\n", "\x01[WINSOC]\x05 MMU and caches on .............................. \x02OK\n")));
   }
 
   if (FeaturePcdGet (PcdPrePiProduceMemoryTypeInformationHob)) {

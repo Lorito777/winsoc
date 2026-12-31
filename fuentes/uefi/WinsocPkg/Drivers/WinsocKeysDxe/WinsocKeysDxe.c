@@ -27,6 +27,7 @@
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
+#include <WinsocIdioma.h>
 #include <Library/DevicePathLib.h>
 #include <Library/IoLib.h>
 #include <Library/MemoryAllocationLib.h>
@@ -82,8 +83,9 @@ STATIC EFI_INPUT_KEY                      mQueue[QUEUE_SIZE];
 STATIC UINTN                              mHead, mTail;
 STATIC UINT32                             mChord;     // botones tocados desde que todo se solto
 STATIC BOOLEAN                            mHwOk;
-STATIC UINTN                              mTicks;
+STATIC BOOLEAN                            mAnula;
 
+#include "TecladoQemu.h"
 #define MAX_NOTIFY  16
 typedef struct {
   EFI_KEY_NOTIFY_FUNCTION    Fn;
@@ -131,23 +133,7 @@ ReadButtons (
   UINT32  Keys = 0;
 
   if (FixedPcdGetBool (PcdWinsocQemu)) {
-    // En el emulador no hay botones: guion de prueba para revisar los menus.
-    // t = 2.4s ESC, 7s ABAJO, 8s ABAJO, 9s ARRIBA
-    mTicks++;
- #ifndef WINSOC_QEMU_SCRIPT
-    return 0;
- #endif
-    if ((mTicks >= 120) && (mTicks < 125)) {
-      Keys = KEY_UP | KEY_DOWN;
-    } else if ((mTicks >= 350) && (mTicks < 355)) {
-      Keys = KEY_DOWN;
-    } else if ((mTicks >= 400) && (mTicks < 405)) {
-      Keys = KEY_DOWN;
-    } else if ((mTicks >= 450) && (mTicks < 455)) {
-      Keys = KEY_UP;
-    }
-
-    return Keys;
+    return TecladoQemuLee ();
   }
 
   if (!mHwOk) {
@@ -187,6 +173,12 @@ PollButtons (
   }
 
   if (mChord == 0) {
+    return;
+  }
+
+  if (mAnula) {
+    mAnula = FALSE;
+    mChord = 0;
     return;
   }
 
@@ -239,6 +231,11 @@ TextInReset (
   IN BOOLEAN                         ExtendedVerification
   )
 {
+  EFI_TPL  Tpl = gBS->RaiseTPL (TPL_NOTIFY);
+
+  mHead  = mTail;                      // v1.2: olvidar lo tecleado, y lo que siga apretado no cuenta hasta que lo suelten
+  mAnula = (mChord != 0);
+  gBS->RestoreTPL (Tpl);
   return EFI_SUCCESS;
 }
 
@@ -278,7 +275,7 @@ TextInExReset (
   IN BOOLEAN                            ExtendedVerification
   )
 {
-  return EFI_SUCCESS;
+  return TextInReset (&mTextIn, ExtendedVerification);
 }
 
 STATIC
@@ -426,7 +423,7 @@ AddToConIn (
                   GetDevicePathSize (New),
                   New
                   );
-  DEBUG ((DEBUG_INFO, "\x01[WINSOC]\x05 Botones agregados a ConIn: %r\n", Status));
+  DEBUG ((DEBUG_INFO, IDI ("\x01[WINSOC]\x05 Botones agregados a ConIn: %r\n", "\x01[WINSOC]\x05 Buttons added to ConIn: %r\n"), Status));
   if (Old != NULL) {
     FreePool (Old);
   }
@@ -447,6 +444,10 @@ WinsocKeysEntry (
   EFI_EVENT   Timer;
   EFI_HANDLE  Handle;
   UINT32      V;
+
+  if (FixedPcdGetBool (PcdWinsocQemu)) {
+    TecladoQemuAbre ();
+  }
 
   if (!FixedPcdGetBool (PcdWinsocQemu)) {
     // Preparar las lineas como entrada (igual que hace Linux al pedirlas)

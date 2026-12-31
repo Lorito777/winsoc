@@ -20,6 +20,7 @@
   FLASH_DEFINITION               = WinsocPkg/Winsoc.fdf
 
   DEFINE WINSOC_QEMU           = FALSE
+  DEFINE WINSOC_EN             = FALSE
   DEFINE SECURE_BOOT_ENABLE      = FALSE
   DEFINE QEMU_PV_VARS            = FALSE
   DEFINE NETWORK_ENABLE          = FALSE
@@ -85,6 +86,9 @@
 !else
   GCC:*_*_*_CC_FLAGS = -fno-jump-tables
 !endif
+!if $(WINSOC_EN) == TRUE
+  GCC:*_*_*_CC_FLAGS = -DWINSOC_EN_BUILD
+!endif
 
 [PcdsFeatureFlag.common]
   gEfiMdeModulePkgTokenSpaceGuid.PcdConOutGopSupport|TRUE
@@ -93,7 +97,7 @@
 [PcdsFixedAtBuild.common]
   gWinsocPkgTokenSpaceGuid.PcdWinsocQemu|$(WINSOC_QEMU)
 
-  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVersionString|L"WINSOC UEFI 1.1"
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVersionString|L"WINSOC UEFI 1.2"
   gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVendor|L"Proyecto WINSOC"
   gEfiMdePkgTokenSpaceGuid.PcdDebugPrintErrorLevel|0x80000046   # v10o: INFO + LOAD (direcciones de cada driver)
 
@@ -222,7 +226,7 @@
   MdeModulePkg/Universal/SetupBrowserDxe/SetupBrowserDxe.inf
   MdeModulePkg/Universal/DriverHealthManagerDxe/DriverHealthManagerDxe.inf
   MdeModulePkg/Universal/BdsDxe/BdsDxe.inf
-  MdeModulePkg/Application/UiApp/UiApp.inf {
+  WinsocPkg/Application/WinsocUiApp/UiApp.inf {
     <LibraryClasses>
       NULL|MdeModulePkg/Library/DeviceManagerUiLib/DeviceManagerUiLib.inf
       NULL|MdeModulePkg/Library/BootManagerUiLib/BootManagerUiLib.inf

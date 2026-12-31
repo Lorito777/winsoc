@@ -34,6 +34,8 @@ static NOTIFYICONDATAW gNid;
 static int gDpi = 96, gPassMode, gLastLevel = -1, gLastConn = -1;
 static char gEstado[32], gRed[40]; static int gSenal;
 static char gRedesRaw[8192]; static DWORD gRedesLen;
+static int gEn;                                  // 1 = Windows no esta en espanol: textos en ingles
+#define T_(es, en) (gEn ? (en) : (es))
 static int S(int v) { return MulDiv(v, gDpi, 96); }
 
 static DWORD ReadAll(const WCHAR *name, char *b, DWORD max)
@@ -100,13 +102,13 @@ static void Refresh(int force)
     gSenal = 0; { const char *p = v; int neg = 0; if (*p == '-') { neg = 1; p++; } while (*p >= '0' && *p <= '9') gSenal = gSenal * 10 + (*p++ - '0'); if (neg) gSenal = -gSenal; }
     conn = !lstrcmpA(gEstado, "CONECTADO"); lvl = conn ? Level(gSenal) : 0;
     U8toW(gRed, w, 48);
-    if (!gEstado[0]) lstrcpyW(st, L"El servicio WiFi no esta corriendo");
-    else if (conn) wsprintfW(st, L"Conectado a %s  (%d dBm)", w, gSenal);
-    else if (!lstrcmpA(gEstado, "CONECTANDO")) wsprintfW(st, L"Conectando a %s...", w);
-    else if (!lstrcmpA(gEstado, "CLAVE_MALA")) wsprintfW(st, L"La clave de %s es incorrecta", w);
-    else if (!lstrcmpA(gEstado, "DESCONECTADO")) lstrcpyW(st, L"Desconectado. Toca una red y Conectar");
-    else if (!lstrcmpA(gEstado, "SIN_RED")) lstrcpyW(st, L"No hay redes guardadas a la vista");
-    else lstrcpyW(st, L"Buscando redes...");
+    if (!gEstado[0]) lstrcpyW(st, T_ (L"El servicio WiFi no esta corriendo", L"The WiFi service is not running"));
+    else if (conn) wsprintfW(st, T_ (L"Conectado a %s  (%d dBm)", L"Connected to %s  (%d dBm)"), w, gSenal);
+    else if (!lstrcmpA(gEstado, "CONECTANDO")) wsprintfW(st, T_ (L"Conectando a %s...", L"Connecting to %s..."), w);
+    else if (!lstrcmpA(gEstado, "CLAVE_MALA")) wsprintfW(st, T_ (L"La clave de %s es incorrecta", L"Wrong password for %s"), w);
+    else if (!lstrcmpA(gEstado, "DESCONECTADO")) lstrcpyW(st, T_ (L"Desconectado. Toca una red y Conectar", L"Disconnected. Tap a network, then Connect"));
+    else if (!lstrcmpA(gEstado, "SIN_RED")) lstrcpyW(st, T_ (L"No hay redes guardadas a la vista", L"No saved networks in range"));
+    else lstrcpyW(st, T_ (L"Buscando redes...", L"Searching for networks..."));
     SetWindowTextW(gStat, st);
     if (conn != gLastConn || lvl != gLastLevel || force) {
         HICON old = gNid.hIcon;
@@ -142,7 +144,7 @@ static void Refresh(int force)
         for (i = 0; i < gRN; i++) {
             static const WCHAR *bars[5] = { L"    ", L"\x2582   ", L"\x2582\x2584  ", L"\x2582\x2584\x2586 ", L"\x2582\x2584\x2586\x2588" };
             WCHAR line[120]; int me = conn && !lstrcmpA(gR[i].Utf8, gRed);
-            wsprintfW(line, L"%s   %s%s%s   (%s)", bars[Level(gR[i].Rssi)], gR[i].Ssid, me ? L"   \x2714 conectada" : L"", (!me && gR[i].Known) ? L"   guardada" : L"", gR[i].Sec);
+            wsprintfW(line, L"%s   %s%s%s   (%s)", bars[Level(gR[i].Rssi)], gR[i].Ssid, me ? T_ (L"   \x2714 conectada", L"   \x2714 connected") : L"", (!me && gR[i].Known) ? T_ (L"   guardada", L"   saved") : L"", gR[i].Sec);
             SendMessageW(gList, LB_ADDSTRING, 0, (LPARAM)line);
             if (selName[0] && !lstrcmpW(selName, gR[i].Ssid)) sel = i;
         }
@@ -223,31 +225,31 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         int id = LOWORD(wp), i = Selected();
         if (id == ID_LIST && HIWORD(wp) == LBN_DBLCLK) id = ID_CONN;
         if (id == ID_CLOSE) { ShowPass(0); ShowWindow(h, SW_HIDE); }
-        else if (id == ID_SCAN) { Pedir("BUSCAR"); SetWindowTextW(gStat, L"Buscando redes..."); }
-        else if (id == ID_DISC) { Pedir("DESCONECTAR"); SetWindowTextW(gStat, L"Desconectando..."); }
+        else if (id == ID_SCAN) { Pedir("BUSCAR"); SetWindowTextW(gStat, T_ (L"Buscando redes...", L"Searching for networks...")); }
+        else if (id == ID_DISC) { Pedir("DESCONECTAR"); SetWindowTextW(gStat, T_ (L"Desconectando...", L"Disconnecting...")); }
         else if (id == ID_FORGET && i >= 0) {
-            WCHAR q[120]; wsprintfW(q, L"\x00bfOlvidar la red %s?", gR[i].Ssid);
+            WCHAR q[120]; wsprintfW(q, T_ (L"\x00bfOlvidar la red %s?", L"Forget the network %s?"), gR[i].Ssid);
             if (MessageBoxW(h, q, L"WINSOC WiFi", MB_YESNO | MB_ICONQUESTION) == IDYES) SaveNet(gR[i].Utf8, NULL);
         }
         else if (id == ID_CONN && i >= 0) {
-            if (lstrcmpW(gR[i].Sec, L"WPA2")) { MessageBoxW(h, L"Por ahora solo se puede conectar a redes WPA2 (con clave).", L"WINSOC WiFi", MB_OK | MB_ICONINFORMATION); return 0; }
-            if (gR[i].Known) { char c[64]; wsprintfA(c, "CONECTAR=%s", gR[i].Utf8); Pedir(c); SetWindowTextW(gStat, L"Conectando..."); }
-            else { WCHAR l[80]; wsprintfW(l, L"Clave de %s:", gR[i].Ssid); SetWindowTextW(gPLbl, l); ShowPass(1); }
+            if (lstrcmpW(gR[i].Sec, L"WPA2")) { MessageBoxW(h, T_ (L"Por ahora solo se puede conectar a redes WPA2 (con clave).", L"For now it can only connect to WPA2 networks (with a password)."), L"WINSOC WiFi", MB_OK | MB_ICONINFORMATION); return 0; }
+            if (gR[i].Known) { char c[64]; wsprintfA(c, "CONECTAR=%s", gR[i].Utf8); Pedir(c); SetWindowTextW(gStat, T_ (L"Conectando...", L"Connecting...")); }
+            else { WCHAR l[80]; wsprintfW(l, T_ (L"Clave de %s:", L"Password for %s:"), gR[i].Ssid); SetWindowTextW(gPLbl, l); ShowPass(1); }
         }
         else if (id == ID_SHOW) {
             LONG_PTR st = SendMessageW(gPass, EM_GETPASSWORDCHAR, 0, 0);
             SendMessageW(gPass, EM_SETPASSWORDCHAR, st ? 0 : 0x25CF, 0); InvalidateRect(gPass, NULL, TRUE);
-            SetWindowTextW(gBShow, st ? L"Ocultar" : L"Ver");
+            SetWindowTextW(gBShow, st ? T_ (L"Ocultar", L"Hide") : T_ (L"Ver", L"Show"));
         }
         else if (id == ID_CANCEL) ShowPass(0);
         else if (id == ID_OK && i >= 0) {
             WCHAR pw[70]; char pa[70], c[64]; int n = GetWindowTextW(gPass, pw, 70);
             n = WideCharToMultiByte(CP_UTF8, 0, pw, -1, pa, sizeof(pa), NULL, NULL);
-            if (lstrlenA(pa) < 8 || lstrlenA(pa) > 63) { MessageBoxW(h, L"La clave WPA2 tiene entre 8 y 63 caracteres.", L"WINSOC WiFi", MB_OK); SecureZeroMemory(pw, sizeof(pw)); SecureZeroMemory(pa, sizeof(pa)); return 0; }
+            if (lstrlenA(pa) < 8 || lstrlenA(pa) > 63) { MessageBoxW(h, T_ (L"La clave WPA2 tiene entre 8 y 63 caracteres.", L"A WPA2 password has 8 to 63 characters."), L"WINSOC WiFi", MB_OK); SecureZeroMemory(pw, sizeof(pw)); SecureZeroMemory(pa, sizeof(pa)); return 0; }
             SaveNet(gR[i].Utf8, pa);
             wsprintfA(c, "CONECTAR=%s", gR[i].Utf8); Pedir(c);
             SecureZeroMemory(pw, sizeof(pw)); SecureZeroMemory(pa, sizeof(pa)); SetWindowTextW(gPass, L"");
-            ShowPass(0); SetWindowTextW(gStat, L"Conectando..."); (void)n;
+            ShowPass(0); SetWindowTextW(gStat, T_ (L"Conectando...", L"Connecting...")); (void)n;
         }
         return 0;
     }
@@ -267,6 +269,9 @@ void __stdcall Inicio(void)
     // abierto por una persona (acceso directo, con /ver) -> mostrar la ventana ya; al iniciar sesion -> solo el icono
     GetStartupInfoW(&si);
     { const WCHAR *c = GetCommandLineW(); int n = lstrlenW(c); abrir = (si.dwFlags & 0x800) || (n >= 4 && !lstrcmpiW(c + n - 4, L"/ver")); }   // 0x800 = STARTF_TITLEISLINKNAME
+    gEn = (GetUserDefaultUILanguage() & 0x3FF) != 0x0A;
+    { char b[8]; if (ReadAll(L"..\\WINSOC\\idioma.txt", b, sizeof(b)) >= 2 && b[0] == 'e') { if (b[1] == 's') gEn = 0; else if (b[1] == 'n') gEn = 1; } }      // el que se escogio al instalar
+    { const WCHAR *c = GetCommandLineW(); int n = lstrlenW(c); if (n >= 3 && !lstrcmpiW(c + n - 3, L"/en")) gEn = abrir = 1; }      // para ver la version en ingles
     CreateMutexW(NULL, TRUE, L"Local\\WinsocRedes");
     if (GetLastError() == ERROR_ALREADY_EXISTS) { prev = FindWindowW(L"WinsocRedes", NULL); if (prev) PostMessageW(prev, WM_TRAY, 0, WM_LBUTTONUP); ExitProcess(0); }
     SetProcessDPIAware();
@@ -285,18 +290,18 @@ void __stdcall Inicio(void)
                             S(12), S(72), S(436), S(400), gWnd, (HMENU)ID_LIST, NULL, NULL);
     SendMessageW(gList, WM_SETFONT, (WPARAM)gFNorm, TRUE);
     SendMessageW(gList, LB_SETITEMHEIGHT, 0, S(40));
-    gBConn = Btn(L"Conectar", ID_CONN, 12, 484, 140, 48, BS_DEFPUSHBUTTON);
-    gBScan = Btn(L"Buscar", ID_SCAN, 160, 484, 140, 48, 0);
-    gBDisc = Btn(L"Desconectar", ID_DISC, 308, 484, 140, 48, 0);
-    gBForget = Btn(L"Olvidar red", ID_FORGET, 12, 540, 140, 48, 0);
-    gBClose = Btn(L"Cerrar", ID_CLOSE, 308, 540, 140, 48, 0);
+    gBConn = Btn(T_ (L"Conectar", L"Connect"), ID_CONN, 12, 484, 140, 48, BS_DEFPUSHBUTTON);
+    gBScan = Btn(T_ (L"Buscar", L"Scan"), ID_SCAN, 160, 484, 140, 48, 0);
+    gBDisc = Btn(T_ (L"Desconectar", L"Disconnect"), ID_DISC, 308, 484, 140, 48, 0);
+    gBForget = Btn(T_ (L"Olvidar red", L"Forget"), ID_FORGET, 12, 540, 140, 48, 0);
+    gBClose = Btn(T_ (L"Cerrar", L"Close"), ID_CLOSE, 308, 540, 140, 48, 0);
     gPLbl = CreateWindowExW(0, L"STATIC", L"", WS_CHILD, S(12), S(478), S(436), S(26), gWnd, NULL, NULL, NULL);
     SendMessageW(gPLbl, WM_SETFONT, (WPARAM)gFNorm, TRUE);
     gPass = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | ES_PASSWORD | ES_AUTOHSCROLL | WS_TABSTOP, S(12), S(504), S(340), S(34), gWnd, (HMENU)ID_PASS, NULL, NULL);
     SendMessageW(gPass, WM_SETFONT, (WPARAM)gFNorm, TRUE); SendMessageW(gPass, EM_LIMITTEXT, 63, 0);
-    gBShow = Btn(L"Ver", ID_SHOW, 360, 504, 88, 34, 0); ShowWindow(gBShow, SW_HIDE);
-    gBOk = Btn(L"Conectar", ID_OK, 160, 540, 140, 48, BS_DEFPUSHBUTTON); ShowWindow(gBOk, SW_HIDE);
-    gBCancel = Btn(L"Cancelar", ID_CANCEL, 12, 540, 140, 48, 0); ShowWindow(gBCancel, SW_HIDE);
+    gBShow = Btn(T_ (L"Ver", L"Show"), ID_SHOW, 360, 504, 88, 34, 0); ShowWindow(gBShow, SW_HIDE);
+    gBOk = Btn(T_ (L"Conectar", L"Connect"), ID_OK, 160, 540, 140, 48, BS_DEFPUSHBUTTON); ShowWindow(gBOk, SW_HIDE);
+    gBCancel = Btn(T_ (L"Cancelar", L"Cancel"), ID_CANCEL, 12, 540, 140, 48, 0); ShowWindow(gBCancel, SW_HIDE);
     ShowWindow(gPLbl, SW_HIDE); ShowWindow(gPass, SW_HIDE);
 
     memset(&gNid, 0, sizeof(gNid));

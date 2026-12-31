@@ -1,6 +1,6 @@
 #!/bin/sh
 # =====================================================================
-#  WINSOC TALLER v4 (recovery, sin microSD)  -  instalador de Windows para la Galaxy Tab A8 SM-X200
+#  WINSOC TALLER v5 (recovery, sin microSD)  -  instalador de Windows para la Galaxy Tab A8 SM-X200
 #  1. Revisa la tablet (modelo, RAM, eMMC, tactil) y lo muestra en pantalla.
 #  2. Copia de la PROPIA tablet los archivos de chips que necesitan los drivers (WiFi, audio) a un disco "WINSOC-DATOS".
 #  3. Si todo esta bien, presta la particion userdata (buscada POR NOMBRE) al PC como disco USB.
@@ -8,13 +8,15 @@
 #  No toca frecuencias, voltajes ni reguladores.
 # =====================================================================
 DEBUG=0                                   # 1 = consola USB (COM) para pruebas; 0 en la version publica
-VER="WINSOC TALLER v4"
+VER="WINSOC TALLER v5"
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 mount -t proc proc /proc; mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev 2>/dev/null || mdev -s
 mkdir -p /dev/pts /tmp /mnt && mount -t devpts devpts /dev/pts
 mkdir -p /sys/kernel/config && mount -t configfs none /sys/kernel/config 2>/dev/null
 R=/tmp/informe.txt; : > $R
+EN=0; [ -e /ingles ] && EN=1; [ $EN = 1 ] && VER="WINSOC INSTALLER v5"      # v5: el mismo taller en ingles si el ramdisk trae el archivo /ingles
+t() { if [ $EN = 1 ]; then echo "$2"; else echo "$1"; fi; }
 say() { echo "$*" >> $R; echo "[taller] $*" > /dev/kmsg 2>/dev/null; }
 pantalla() { /bin/pantalla "$@" 2>/dev/null; }   # dibuja directo en la memoria de video del bootloader (v2)
 cval() { for t in $(cat /proc/cmdline); do case "$t" in "$1"=*) echo "${t#*=}"; return;; esac; done; }
@@ -22,9 +24,9 @@ part() {  # particion de la eMMC por su NOMBRE (nunca por numero)
     for u in /sys/block/mmcblk0/mmcblk0p*/uevent; do
         [ "$(grep '^PARTNAME=' $u | cut -d= -f2)" = "$1" ] && { echo /dev/$(grep '^DEVNAME=' $u | cut -d= -f2); return 0; }
     done; return 1; }
-apagar() { pantalla "" "" "$VER" "" "$1" "" "La tablet se apaga en 20 segundos."; sync; sleep 20; poweroff -f; while true; do sleep 60; done; }
+apagar() { pantalla "" "" "$VER" "" "$1" "" "$(t "La tablet se apaga en 20 segundos." "The tablet turns off in 20 seconds.")"; sync; sleep 20; poweroff -f; while true; do sleep 60; done; }
 
-pantalla "" "" "*$VER" "" "Revisando la tablet..."
+pantalla "" "" "*$VER" "" "$(t "Revisando la tablet..." "Checking the tablet...")"
 say "$VER - $(date)"; say "kernel: $(cat /proc/version)"
 for i in $(seq 1 20); do [ -b /dev/mmcblk0 ] && break; sleep 1; done
 
@@ -46,13 +48,13 @@ say "userdata: ${UD:-NO ENCONTRADA} ${UDS} GB"
 TAC="desconocido"; case "$LCD" in *hx83102e*) TAC="Himax HX83102E";; *ft8201*) TAC="Focaltech FT8201";; *nt36523*) TAC="Novatek NT36523";; esac
 say "tactil: $TAC"
 ESTADO=OK; MOTIVO=""
-[ $ES_X200 = 1 ] || { ESTADO=NO; MOTIVO="no reconozco esta tablet como una SM-X200 (WiFi)"; }
-[ -n "$UD" ] || { ESTADO=NO; MOTIVO="no encontre la particion userdata"; }
-[ $ESTADO = OK ] && [ $UDS -lt 25 ] && { ESTADO=NO; MOTIVO="la particion de datos tiene $UDS GB (minimo 25)"; }
-[ $ESTADO = OK ] && [ "$RAMG" != 4 ] && { ESTADO=NO; MOTIVO="tiene $RAMG GB de RAM: esa version aun no esta probada"; }
-case "$TAC" in Himax*|Focaltech*) ;; *) [ $ESTADO = OK ] && { ESTADO=NO; MOTIVO="tactil no compatible / touch panel not supported: $TAC"; };; esac
-AVISO=""; [ "$TAC" = desconocido ] && AVISO="pantalla/tactil no reconocido ($LCD): puede que el tactil no responda"
-[ "$BL" = X200XXS6DYG6 ] || AVISO="$AVISO firmware $BL no probado (se probo X200XXS6DYG6)"
+[ $ES_X200 = 1 ] || { ESTADO=NO; MOTIVO="$(t "no reconozco esta tablet como una SM-X200 (WiFi)" "this does not look like an SM-X200 (WiFi)")"; }
+[ -n "$UD" ] || { ESTADO=NO; MOTIVO="$(t "no encontre la particion userdata" "could not find the userdata partition")"; }
+[ $ESTADO = OK ] && [ $UDS -lt 25 ] && { ESTADO=NO; MOTIVO="$(t "la particion de datos tiene $UDS GB (minimo 25)" "the data partition is $UDS GB (25 minimum)")"; }
+[ $ESTADO = OK ] && [ "$RAMG" != 4 ] && { ESTADO=NO; MOTIVO="$(t "tiene $RAMG GB de RAM: esa version aun no esta probada" "it has $RAMG GB of RAM: that version is not tested yet")"; }
+case "$TAC" in Himax*|Focaltech*) ;; *) [ $ESTADO = OK ] && { ESTADO=NO; MOTIVO="$(t "tactil no compatible: $TAC" "touch panel not supported: $TAC")"; };; esac
+AVISO=""; [ "$TAC" = desconocido ] && AVISO="$(t "pantalla/tactil no reconocido ($LCD): puede que el tactil no responda" "unknown screen ($LCD): touch may not work")"
+[ "$BL" = X200XXS6DYG6 ] || AVISO="$AVISO $(t "firmware $BL no probado (se probo X200XXS6DYG6)" "firmware $BL not tested (X200XXS6DYG6 was)")"
 say "revision: $ESTADO $MOTIVO $AVISO"
 
 # ---------- 2. archivos de chips de ESTA tablet -> disco WINSOC-DATOS ----------
@@ -82,8 +84,8 @@ SU=$(part super) && LP=$(/bin/lpfind $SU vendor 2>>$R) && {
 if [ $DEBUG = 1 ]; then for n in socko odmko; do P=$(part $n) || continue; mkdir -p /mnt/$n; echo "== $n: $(dd if=$P bs=1 skip=1080 count=2 2>/dev/null | hexdump -e '2/1 "%02x"') (53ef = ext4)" >> $R
     mount -o ro $P /mnt/$n 2>>$R && { find /mnt/$n | head -80 >> $R; umount /mnt/$n; }; done; dmesg | tail -40 >> $R; fi
 for f in wcnmodem.bin agdsp.img wifi_board_config.ini wifi_board_config_aa.ini bt_configure_pskey.ini bt_configure_rf.ini himax.bin; do
-    [ -s $D/$f ] || { say "FALTA: $f"; [ $ESTADO = OK ] && MOTIVO="falta $f. Flashea el Android original y repite."; ESTADO=NO; }; done
-ls $D/aw882xx*acf*.bin >/dev/null 2>&1 || { say "FALTA: ACF de los amplificadores"; [ $ESTADO = OK ] && MOTIVO="falta aw882xx acf. Flashea el Android original y repite."; ESTADO=NO; }
+    [ -s $D/$f ] || { say "FALTA: $f"; [ $ESTADO = OK ] && MOTIVO="$(t "falta $f. Flashea el Android original y repite." "$f is missing. Flash the original Android and try again.")"; ESTADO=NO; }; done
+ls $D/aw882xx*acf*.bin >/dev/null 2>&1 || { say "FALTA: ACF de los amplificadores"; [ $ESTADO = OK ] && MOTIVO="$(t "falta aw882xx acf. Flashea el Android original y repite." "aw882xx acf is missing. Flash the original Android and try again.")"; ESTADO=NO; }
 say "ESTADO: $ESTADO $MOTIVO $AVISO"
 cp $R $D/informe.txt
 DI=/tmp/datos.img; dd if=/dev/zero of=$DI bs=1M count=16 2>/dev/null
@@ -119,9 +121,10 @@ if [ $DEBUG = 1 ]; then mkdir -p $G/functions/acm.GS0 && ln -sfn $G/functions/ac
 UDCN=$(ls /sys/class/udc 2>/dev/null | head -1); [ -z "$UDCN" ] && UDCN=musb-hdrc.0.auto
 echo "$UDCN" > $G/UDC 2>/dev/null || say "fallo UDC $UDCN"
 
-L1="${MODELO:-modelo desconocido} | RAM $RAMG GB | Datos $UDS GB | $TAC"
+[ $EN = 1 ] && [ "$TAC" = desconocido ] && TAC=unknown
+L1="${MODELO:-$(t "modelo desconocido" "unknown model")} | RAM $RAMG GB | $(t Datos Data) $UDS GB | $TAC"
 if [ $ESTADO != OK ]; then
-    pantalla "" "" "$VER" "" "$L1" "" "!NO SE PUEDE INSTALAR EN ESTA TABLET:" "!$MOTIVO" "" "Nada fue modificado. Puedes volver a Android con Odin." "" "(Si conectas el PC, el disco WINSOC-DATOS tiene el informe)"
+    pantalla "" "" "$VER" "" "$L1" "" "$(t "!NO SE PUEDE INSTALAR EN ESTA TABLET:" "!CANNOT INSTALL ON THIS TABLET:")" "!$MOTIVO" "" "$(t "Nada fue modificado. Puedes volver a Android con Odin." "Nothing was changed. You can go back to Android with Odin.")" "" "$(t "(Si conectas el PC, el disco WINSOC-DATOS tiene el informe)" "(Plug it into a PC: the WINSOCDATOS drive has the report)")"
     while true; do sleep 60; done
 fi
 visto=0; fuera=0
@@ -129,14 +132,14 @@ antes=""
 while true; do
     st=$(cat /sys/class/udc/$UDCN/state 2>/dev/null)
     if [ "$st" = configured ]; then visto=1; fuera=0
-        [ "$antes" != si ] && antes=si && pantalla "" "" "$VER" "" "$L1" "${AVISO:+*AVISO: $AVISO}" "" "+CONECTADA AL PC" "" "Corre el instalador de WINSOC en el PC." "NO desconectes el cable hasta que el PC diga LISTO."
+        [ "$antes" != si ] && antes=si && pantalla "" "" "$VER" "" "$L1" "${AVISO:+*$(t AVISO WARNING): $AVISO}" "" "$(t "+CONECTADA AL PC" "+CONNECTED TO THE PC")" "" "$(t "Corre el instalador de WINSOC en el PC." "Run the WINSOC installer on the PC.")" "$(t "NO desconectes el cable hasta que el PC diga LISTO." "DO NOT unplug the cable until the PC says DONE.")"
     else fuera=$((fuera + 1))
-        [ $visto = 0 ] && [ "$antes" != no ] && antes=no && pantalla "" "" "$VER" "" "$L1" "${AVISO:+*AVISO: $AVISO}" "" "*CONECTA LA TABLET AL PC CON EL CABLE USB" "" "(cable de datos, directo al PC, sin hub)"
+        [ $visto = 0 ] && [ "$antes" != no ] && antes=no && pantalla "" "" "$VER" "" "$L1" "${AVISO:+*$(t AVISO WARNING): $AVISO}" "" "$(t "*CONECTA LA TABLET AL PC CON EL CABLE USB" "*PLUG THE TABLET INTO THE PC WITH THE USB CABLE")" "" "$(t "(cable de datos, directo al PC, sin hub)" "(data cable, straight to the PC, no hub)")"
     fi
     [ $visto = 1 ] && [ $fuera -ge 3 ] && break
     sleep 1
 done
-pantalla "" "" "$VER" "" "Cable desconectado: guardando y apagando..."
+pantalla "" "" "$VER" "" "$(t "Cable desconectado: guardando y apagando..." "Cable unplugged: saving and turning off...")"
 echo "" > $G/UDC 2>/dev/null; sync; blockdev --flushbufs $UD 2>/dev/null; sync; sleep 2
 poweroff -f
 while true; do sleep 60; done
