@@ -4,7 +4,10 @@
 
 Windows 11 ARM64 corriendo directo sobre la tablet, sin máquina virtual y sin microSD. Unisoc T618, 4 GB de RAM.
 
-![La tablet con un hub, un teclado y un SSD conectados](https://raw.githubusercontent.com/Lorito777/winsoc/main/imagenes/usb_teclado_y_ssd.jpg)
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Lorito777/winsoc/main/imagenes/unisoc_t618.jpg" alt="Administrador de tareas con el Unisoc T618"><br>
+  <sub>Windows 11 en la tablet, con el Unisoc T618</sub>
+</p>
 
 > **Lee esto antes de tocar nada**
 > - Instalar WINSOC **borra tus datos y Android**. Puedes volver a Android con el firmware oficial.
@@ -55,9 +58,17 @@ Firmware probado: **X200XXS6DYG6** (Android 14).
 | Usar el USB y cargar al mismo tiempo | No |
 | Suspender e hibernar | No |
 
-![Administrador de tareas con el Unisoc T618](https://raw.githubusercontent.com/Lorito777/winsoc/main/imagenes/unisoc_t618.jpg)
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Lorito777/winsoc/main/imagenes/usb_teclado_y_ssd.jpg" alt="La tablet con un hub, un teclado y un SSD conectados"><br>
+  <sub>31/12/26 - OTG funcionando</sub>
+</p>
 
-![Aviso del Portero de energía](https://raw.githubusercontent.com/Lorito777/winsoc/main/imagenes/portero_de_energia.jpg)
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Lorito777/winsoc/main/imagenes/portero_de_energia.jpg" alt="Aviso del Portero de energía"><br>
+  <sub>Portero de energía</sub>
+</p>
+
+**¿Por qué un portero?** Lo que conectas al USB vive de la batería de la tablet. Si la batería está floja, un disco o una capturadora pueden apagarla de golpe. Para evitarlo, el driver corta el USB a tiempo. El Portero de energía cuida esa puerta: mira el voltaje cada pocos segundos y te avisa antes del corte, para que alcances a guardar.
 
 La CPU trabaja a la velocidad que deja el bootloader, entre 1,2 y 1,5 GHz. Es a propósito: **este proyecto no toca los reguladores, voltajes ni frecuencias del procesador.**
 

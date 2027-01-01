@@ -4,7 +4,10 @@
 
 Windows 11 ARM64 running natively on the tablet, with no virtual machine and no microSD. Unisoc T618, 4 GB of RAM.
 
-![The tablet with a hub, a keyboard and an SSD connected](https://raw.githubusercontent.com/Lorito777/winsoc/main/imagenes/usb_teclado_y_ssd.jpg)
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Lorito777/winsoc/main/imagenes/unisoc_t618.jpg" alt="Task Manager showing the Unisoc T618"><br>
+  <sub>Windows 11 on the tablet, with the Unisoc T618</sub>
+</p>
 
 > **Read this before you touch anything**
 > - Installing WINSOC **erases your data and Android**. You can go back to Android with the official firmware.
@@ -56,9 +59,17 @@ Tested firmware: **X200XXS6DYG6** (Android 14).
 | Using USB and charging at the same time | No |
 | Sleep and hibernation | No |
 
-![Task Manager showing the Unisoc T618](https://raw.githubusercontent.com/Lorito777/winsoc/main/imagenes/unisoc_t618.jpg)
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Lorito777/winsoc/main/imagenes/usb_teclado_y_ssd.jpg" alt="The tablet with a hub, a keyboard and an SSD connected"><br>
+  <sub>Dec 31, 2026 - OTG working</sub>
+</p>
 
-![WINSOC Power Guard warning, here in Spanish](https://raw.githubusercontent.com/Lorito777/winsoc/main/imagenes/portero_de_energia.jpg)
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Lorito777/winsoc/main/imagenes/portero_de_energia.jpg" alt="WINSOC Power Guard warning"><br>
+  <sub>WINSOC Power Guard, here in Spanish</sub>
+</p>
+
+**Why a doorman?** Whatever you plug into USB runs on the tablet's battery. When the battery is weak, a disk or a capture card can shut the tablet down without warning. To prevent that, the driver cuts USB power in time. Power Guard is the doorman of that port: it checks the voltage every few seconds and warns you before the cut, so you have time to save.
 
 The CPU runs at the speed the bootloader leaves it at, between 1.2 and 1.5 GHz. That is on purpose: **this project does not touch the CPU regulators, voltages or clocks.**
 
